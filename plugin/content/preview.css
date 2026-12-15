@@ -3,7 +3,14 @@
 @font-face{font-family:"Quote Manrope";src:url("fonts/Manrope.woff2") format("woff2");font-style:normal;font-weight:200 800}
 :root{color-scheme:light dark;font:15px/1.5 system-ui,sans-serif;background:Canvas;color:CanvasText}
 #quote-card-preview{height:100vh;min-height:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto}
-#quote-card-preview>main{min-height:0;min-width:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior-y:contain;touch-action:pan-y;scrollbar-width:auto;scrollbar-gutter:stable both-edges}
+#scroll-area{display:grid;grid-template-columns:minmax(0,1fr) 18px;gap:3px;min-height:0;min-width:0}
+#quote-card-preview> #scroll-area>main{min-height:0;min-width:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior-y:contain;touch-action:pan-y;scrollbar-width:none;scrollbar-gutter:auto}
+#scroll-track{position:relative;min-height:0;margin:18px 4px 18px 0;border-radius:8px;background:#e0e5e2;touch-action:none;user-select:none;cursor:pointer}
+#scroll-track[hidden]{display:none}
+#scroll-thumb{position:absolute;inset-block-start:0;inset-inline:0;margin-inline:auto;width:10px;min-height:32px;border-radius:8px;background:#79948a;cursor:grab}
+#scroll-thumb:hover{background:#54786b}
+#scroll-thumb:active{background:#3c6e5e;cursor:grabbing}
+#scroll-track:focus-visible{outline:2px solid #3c6e5e;outline-offset:2px}
 #preview:focus-visible{outline:2px solid #3c6e5e;outline-offset:-2px}
 header,footer{padding:14px 20px}
 header{border-bottom:1px solid color-mix(in srgb,CanvasText 16%,Canvas)}

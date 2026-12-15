@@ -17,6 +17,84 @@ let ready = false;
 let saving = false;
 let translating = false;
 let renderId = 0;
+let scrollDrag;
+
+function updateScrollbar() {
+  const track = $('scroll-track');
+  const thumb = $('scroll-thumb');
+  const preview = $('preview');
+  const scrollRange = preview.scrollHeight - preview.clientHeight;
+  const visible = scrollRange > 1;
+  track.hidden = !visible;
+  track.setAttribute('aria-disabled', String(!visible));
+  if (!visible) {
+    track.removeAttribute('aria-valuetext');
+    return;
+  }
+  const trackHeight = track.clientHeight;
+  if (!trackHeight) return;
+  const thumbHeight = Math.min(trackHeight, Math.max(36, trackHeight * preview.clientHeight / preview.scrollHeight));
+  const thumbRange = trackHeight - thumbHeight;
+  const ratio = Math.max(0, Math.min(1, preview.scrollTop / scrollRange));
+  thumb.style.height = `${thumbHeight}px`;
+  thumb.style.transform = `translateY(${thumbRange * ratio}px)`;
+  track.setAttribute('aria-valuenow', String(Math.round(ratio * 100)));
+  track.setAttribute('aria-valuetext', `已滚动 ${Math.round(ratio * 100)}%`);
+}
+
+function setScrollFromPointer(clientY, offset) {
+  const preview = $('preview');
+  const track = $('scroll-track');
+  const thumb = $('scroll-thumb');
+  const trackRect = track.getBoundingClientRect();
+  const thumbRange = track.clientHeight - thumb.offsetHeight;
+  const range = preview.scrollHeight - preview.clientHeight;
+  if (thumbRange <= 0 || range <= 0) return;
+  const top = Math.max(0, Math.min(thumbRange, clientY - trackRect.top - offset));
+  preview.scrollTop = top / thumbRange * range;
+}
+
+function setupScrollbar() {
+  const track = $('scroll-track');
+  const thumb = $('scroll-thumb');
+  const preview = $('preview');
+  let pointerId = null;
+  let pointerOffset = 0;
+  preview.addEventListener('scroll', updateScrollbar, { passive: true });
+  track.addEventListener('pointerdown', (event) => {
+    if (track.hidden || event.button !== 0) return;
+    event.preventDefault();
+    pointerId = event.pointerId;
+    if (event.target === thumb) {
+      pointerOffset = event.clientY - thumb.getBoundingClientRect().top;
+    } else {
+      pointerOffset = thumb.offsetHeight / 2;
+      setScrollFromPointer(event.clientY, pointerOffset);
+    }
+    track.setPointerCapture(pointerId);
+  });
+  track.addEventListener('pointermove', (event) => {
+    if (event.pointerId === pointerId) setScrollFromPointer(event.clientY, pointerOffset);
+  });
+  const endDrag = (event) => {
+    if (event.pointerId === pointerId) pointerId = null;
+  };
+  track.addEventListener('pointerup', endDrag);
+  track.addEventListener('pointercancel', endDrag);
+  track.addEventListener('keydown', (event) => {
+    const page = preview.clientHeight * 0.85;
+    const steps = { ArrowDown: 72, ArrowUp: -72, PageDown: page, PageUp: -page,
+      Home: -preview.scrollTop, End: preview.scrollHeight };
+    if (!(event.key in steps) || track.hidden) return;
+    event.preventDefault();
+    preview.scrollBy({ top: steps[event.key], behavior: 'auto' });
+  });
+  if (typeof ResizeObserver === 'function') {
+    const observer = new ResizeObserver(updateScrollbar);
+    observer.observe(preview);
+    observer.observe($('card'));
+  }
+}
 
 function setupPickers() {
   const popup = $('font-options');
@@ -52,10 +130,12 @@ async function updatePreview() {
     canvas.hidden = false;
     status.textContent = `${width} × ${height} 像素`;
     ready = true;
+    updateScrollbar();
   } catch (err) {
     if (id !== renderId) return;
     canvas.hidden = true;
     status.textContent = err.message;
+    updateScrollbar();
   }
   save.disabled = !ready || saving;
   translateButton.disabled = saving || translating;
@@ -125,6 +205,7 @@ async function saveCard() {
 
 document.addEventListener('DOMContentLoaded', () => {
   setupPickers();
+  setupScrollbar();
   $('comment-option').hidden = !card?.comment;
   translationOption.hidden = !card?.translation;
   translateButton.addEventListener('click', translateQuote);
