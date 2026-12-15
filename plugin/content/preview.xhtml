@@ -10,15 +10,16 @@
   <header>
     <h1>书摘卡片</h1>
     <div class="controls">
-      <label for="theme">样式</label>
-      <select id="theme">
-        <option value="paper">米白纸页</option>
-        <option value="night">深色</option>
-      </select>
-      <label for="font">字体</label>
-      <select id="font">
-        <option value="auto">按正文语言自动选择</option>
-      </select>
+      <div class="picker">
+        <span id="theme-label">样式</span>
+        <button id="theme" type="button" role="combobox" aria-labelledby="theme-label" aria-expanded="false" aria-controls="theme-options"></button>
+        <div id="theme-options" class="picker-options" role="listbox" aria-labelledby="theme-label" hidden="hidden"></div>
+      </div>
+      <div class="picker">
+        <span id="font-label">字体</span>
+        <button id="font" type="button" role="combobox" aria-labelledby="font-label" aria-expanded="false" aria-controls="font-options"></button>
+        <div id="font-options" class="picker-options" role="listbox" aria-labelledby="font-label" hidden="hidden"></div>
+      </div>
       <label id="comment-option" hidden="hidden"><input type="checkbox" id="comment" /> 附上我的评注</label>
     </div>
   </header>

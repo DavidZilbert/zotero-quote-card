@@ -14,7 +14,17 @@ canvas{display:block;width:100%;max-width:470px;height:auto;margin:auto;box-shad
 canvas[hidden]{display:none}
 footer{border-top:1px solid color-mix(in srgb,CanvasText 16%,Canvas)}
 #status{margin:0 auto 0 0;font-size:13px;overflow-wrap:anywhere}
-select,button{font:inherit;border:1px solid GrayText;border-radius:6px;padding:5px 10px;background:Canvas;color:CanvasText}
+button{font:inherit;border:1px solid GrayText;border-radius:6px;padding:5px 10px;background:Canvas;color:CanvasText}
+.picker{position:relative;display:flex;align-items:center;gap:6px}
+.picker button{display:flex;align-items:center;justify-content:space-between;gap:10px;color:#1e302b;background:#fff;border-color:#85948e;min-inline-size:7.5rem;text-align:start}
+#font{min-inline-size:13.5rem}
+.picker button::after{content:"";border:solid currentColor;border-width:0 1.5px 1.5px 0;inline-size:.34em;block-size:.34em;transform:rotate(45deg);margin-block-start:-.22em}
+.picker-options{position:absolute;z-index:2;inset-block-start:calc(100% + 4px);inset-inline-end:0;box-sizing:border-box;min-inline-size:calc(100% - 36px);max-inline-size:calc(100vw - 40px);max-block-size:min(22rem,50vh);overflow-y:auto;overscroll-behavior:contain;padding:4px;background:#fff;color:#1e302b;border:1px solid #85948e;border-radius:6px;box-shadow:0 5px 16px #0003;color-scheme:light}
+.picker-options[hidden]{display:none}
+.picker-option{padding:5px 9px;border-radius:3px;cursor:pointer;white-space:nowrap}
+.picker-option:hover,.picker-option.active{background:#e6f2ee;color:#134b40}
+.picker-option[aria-selected="true"]{font-weight:600}
+.picker-group-label{padding:6px 9px 2px;color:#52635d;font-size:.85em}
 button:not(:disabled){cursor:pointer}
 #save:not(:disabled){background:#146e61;color:white;border-color:#146e61}
 button:disabled{opacity:.55}
