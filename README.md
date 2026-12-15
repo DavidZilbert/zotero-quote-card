@@ -1,0 +1,16 @@
+# Zotero 书摘卡片
+
+把 Zotero 桌面版 PDF 阅读器里的摘录排成卡片，保存为 1080 像素宽的 PNG。适用于 Zotero 10 桌面版，已在 Windows 上的 Zotero 10.0.10 验证。
+
+**Quote Card for Zotero** turns selections and highlights into shareable PNG quote cards. Card rendering and export run locally.
+
+## 安装与使用
+
+1. 下载 [zotero-quote-card.xpi](https://github.com/DavidZilbert/zotero-quote-card/releases/latest/download/zotero-quote-card.xpi)。在 Zotero 打开 **工具 → 插件**，点击齿轮 → **从文件安装插件**，选择下载的文件。
+2. 打开 PDF，选中文字后点击 **生成书摘卡片**，也可以右键一条已有的高亮或下划线，再选择同名菜单。
+3. 在预览里选择 **米白纸页** 或 **深色**，再从 **字体** 菜单选择英文、中文或中英混排预设，也可以让插件按正文语言自动选择。安装包内置 [Fraunces](https://fontsource.org/fonts/fraunces)、[Newsreader](https://fontsource.org/fonts/newsreader) 和 [Manrope](https://fontsource.org/fonts/manrope) 三款开源字体，可离线使用；授权文件随安装包提供。如果原来的划线带评注，可以勾选 **附上我的评注**。
+4. 点击 **保存 PNG**。卡片自动显示可用的书名、作者和页码，图像完全在本机生成。
+
+## 从源码构建
+
+在此目录运行 `python scripts/build.py`。打包脚本只用 Python 标准库，输出 `dist/zotero-quote-card.xpi`，插件源码位于 `plugin/`。

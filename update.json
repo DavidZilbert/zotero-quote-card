@@ -1,0 +1,19 @@
+{
+  "addons": {
+    "quote-card@jdsk.local": {
+      "updates": [
+        {
+          "version": "1.2.2",
+          "update_link": "https://github.com/DavidZilbert/zotero-quote-card/releases/download/v1.2.2/zotero-quote-card.xpi",
+          "update_hash": "sha256:e95b1d3ab701c8f7a16a36fd94f27cf7f4d6fbd8b31a89a04892cf8a99ab3f56",
+          "applications": {
+            "zotero": {
+              "strict_min_version": "10.0",
+              "strict_max_version": "10.*"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

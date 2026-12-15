@@ -1,0 +1,20 @@
+@font-face{font-family:"Quote Fraunces";src:url("fonts/Fraunces.woff2") format("woff2");font-style:normal;font-weight:100 900}
+@font-face{font-family:"Quote Newsreader";src:url("fonts/Newsreader.woff2") format("woff2");font-style:normal;font-weight:200 800}
+@font-face{font-family:"Quote Manrope";src:url("fonts/Manrope.woff2") format("woff2");font-style:normal;font-weight:200 800}
+:root{color-scheme:light dark;font:15px/1.5 system-ui,sans-serif;background:Canvas;color:CanvasText}
+body{margin:0;height:100vh;display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+header,footer{padding:14px 20px}
+header{border-bottom:1px solid color-mix(in srgb,CanvasText 16%,Canvas)}
+h1{margin:0 0 8px;font-size:20px}
+.controls,footer{display:flex;align-items:center;gap:10px}
+.controls{flex-wrap:wrap}
+#comment-option{margin-inline-start:8px}
+main{padding:18px;overflow:auto;background:color-mix(in srgb,CanvasText 6%,Canvas)}
+canvas{display:block;width:100%;max-width:470px;height:auto;margin:auto;box-shadow:0 5px 25px #0003}
+canvas[hidden]{display:none}
+footer{border-top:1px solid color-mix(in srgb,CanvasText 16%,Canvas)}
+#status{margin:0 auto 0 0;font-size:13px;overflow-wrap:anywhere}
+select,button{font:inherit;border:1px solid GrayText;border-radius:6px;padding:5px 10px;background:Canvas;color:CanvasText}
+button:not(:disabled){cursor:pointer}
+#save:not(:disabled){background:#146e61;color:white;border-color:#146e61}
+button:disabled{opacity:.55}
