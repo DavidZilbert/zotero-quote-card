@@ -132,6 +132,18 @@ document.addEventListener('DOMContentLoaded', () => {
   font.addEventListener('command', updatePreview);
   comment.addEventListener('change', updatePreview);
   includeTranslation.addEventListener('change', updatePreview);
+  const preview = $('preview');
+  preview.addEventListener('keydown', (event) => {
+    const steps = { PageDown: preview.clientHeight * 0.85, PageUp: -preview.clientHeight * 0.85,
+      ArrowDown: 72, ArrowUp: -72, Home: -preview.scrollTop, End: preview.scrollHeight };
+    if (!(event.key in steps) || /^(INPUT|BUTTON|MENULIST|TEXTAREA)$/.test(event.target.tagName)) return;
+    event.preventDefault();
+    preview.scrollBy({ top: steps[event.key], behavior: 'auto' });
+  });
+  window.addEventListener('wheel', (event) => {
+    if (preview.contains(event.target) || $('theme').contains(event.target) || $('font').contains(event.target)) return;
+    preview.scrollBy({ top: event.deltaY, behavior: 'auto' });
+  }, { passive: true });
   $('close').addEventListener('click', () => window.close());
   save.addEventListener('click', saveCard);
   window.addEventListener('keydown', (event) => {

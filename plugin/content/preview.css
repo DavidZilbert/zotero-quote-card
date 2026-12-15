@@ -2,7 +2,9 @@
 @font-face{font-family:"Quote Newsreader";src:url("fonts/Newsreader.woff2") format("woff2");font-style:normal;font-weight:200 800}
 @font-face{font-family:"Quote Manrope";src:url("fonts/Manrope.woff2") format("woff2");font-style:normal;font-weight:200 800}
 :root{color-scheme:light dark;font:15px/1.5 system-ui,sans-serif;background:Canvas;color:CanvasText}
-#quote-card-preview{height:100vh;display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+#quote-card-preview{height:100vh;min-height:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+#quote-card-preview>main{min-height:0;min-width:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior-y:contain;touch-action:pan-y;scrollbar-width:auto;scrollbar-gutter:stable both-edges}
+#preview:focus-visible{outline:2px solid #3c6e5e;outline-offset:-2px}
 header,footer{padding:14px 20px}
 header{border-bottom:1px solid color-mix(in srgb,CanvasText 16%,Canvas)}
 h1{margin:0 0 8px;font-size:20px}
