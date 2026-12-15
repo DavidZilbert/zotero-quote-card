@@ -24,7 +24,11 @@
             </menupopup>
           </menulist>
         </html:div>
-        <html:label id="comment-option" hidden="hidden"><html:input type="checkbox" id="comment" /> 附上我的评注</html:label>
+        <html:label id="comment-option"><html:input type="checkbox" id="comment" /> 附上我的评注</html:label>
+        <html:div class="quote-actions">
+          <html:button id="translate" type="button">翻译摘录</html:button>
+          <html:label id="translation-option" hidden="hidden"><html:input type="checkbox" id="include-translation" /> 译文随卡片导出</html:label>
+        </html:div>
       </html:div>
     </html:header>
     <html:main id="preview" aria-label="书摘预览">

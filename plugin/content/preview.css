@@ -14,7 +14,10 @@ h1{margin:0 0 8px;font-size:20px}
 #font{min-inline-size:13rem}
 .picker menupopup{color-scheme:only light;--panel-background:#fff;background-color:#fff;color:#222;max-height:min(24rem,60vh)}
 .font-group{font-size:.85em}
-#comment-option{margin-inline-start:8px}
+#comment-option,#translation-option{display:flex;align-items:center;gap:4px;white-space:nowrap}
+.quote-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#translate{border:1px solid #3c6e5e;border-radius:6px;padding:5px 10px;background:#146e61;color:white;font:inherit;cursor:pointer}
+#translate:disabled{opacity:.55;cursor:default}
 main{padding:18px;overflow:auto;background:color-mix(in srgb,CanvasText 6%,Canvas)}
 canvas{display:block;width:100%;max-width:470px;height:auto;margin:auto;box-shadow:0 5px 25px #0003}
 canvas[hidden]{display:none}

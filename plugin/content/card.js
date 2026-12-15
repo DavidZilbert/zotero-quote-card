@@ -100,25 +100,29 @@ const QuoteCard = (() => {
     return result;
   }
 
-  function render(canvas, card, theme, includeComment, fontChoice = 'auto') {
+  function render(canvas, card, theme, includeComment, fontChoice = 'auto', includeTranslation = false) {
     const ctx = canvas.getContext('2d');
     const palette = themes[theme] || themes.paper;
     const bodyFont = `46px ${bodyFamilies(card.text, fontChoice)}`;
     const commentFont = `31px ${bodyFamilies(card.comment || '', fontChoice)}`;
-    if (card.text.length > 6000 || (includeComment && card.comment.length > 6000)) throw new RangeError('选区或评注过长，请缩短内容后重试。');
+    if (card.text.length > 6000 || (includeComment && card.comment.length > 6000)
+      || (includeTranslation && (card.translation || '').length > 6000)) throw new RangeError('摘录、译文或评注过长，请缩短内容后重试。');
     function lines(text, font, width = WIDTH) {
       if (!text) return [];
       ctx.font = font;
       return wrap(ctx, text, width);
     }
     const body = lines(card.text, bodyFont);
-    const comment = includeComment ? lines(card.comment, commentFont, WIDTH - 64) : [];
     const title = lines(card.title, fonts.title);
     const meta = lines([card.author, card.page && `页码 ${card.page}`].filter(Boolean).join('  ·  '), fonts.meta);
     const bodyY = 280;
     const end = bodyY + body.length * 75;
+    const translation = includeTranslation ? lines(card.translation || '', `36px ${bodyFamilies(card.translation || '', fontChoice)}`) : [];
+    const translatedEnd = end + (translation.length ? translation.length * 61 + 76 : 0);
+    const comment = includeComment ? lines(card.comment, commentFont, WIDTH - 64) : [];
+    const commentStart = translatedEnd;
     const commentHeight = comment.length ? comment.length * 50 + 92 : 0;
-    const sourceY = end + (comment.length ? commentHeight + 30 : 0) + 52;
+    const sourceY = commentStart + (comment.length ? commentHeight + 30 : 0) + (translation.length || comment.length ? 34 : 52);
     const H = Math.max(920, sourceY + 36 + title.length * 49 + meta.length * 44 + 90);
     if (H > MAX_HEIGHT) throw new RangeError('卡片过长，请缩短选区或关闭评注后重试。');
     canvas.width = W;
@@ -154,10 +158,17 @@ const QuoteCard = (() => {
     text('书 摘', fonts.brand, palette.accent, LEFT + 42, 124);
     text('“', fonts.mark, palette.faint, LEFT - 8, 277);
     rows(body, bodyFont, palette.text, LEFT, bodyY + 41, 75);
+    if (translation.length) {
+      const dividerY = end + 32;
+      ctx.fillStyle = palette.edge;
+      ctx.fillRect(LEFT, dividerY, WIDTH, 2);
+      text('译 文', fonts.brand, palette.accent, LEFT, end + 68);
+      rows(translation, `36px ${bodyFamilies(card.translation, fontChoice)}`, palette.text, LEFT, end + 132, 61);
+    }
     if (comment.length) {
-      box(LEFT, end + 16, WIDTH, commentHeight, 14, palette.comment);
-      text('我的评注', fonts.brand, palette.accent, LEFT + 32, end + 61);
-      rows(comment, commentFont, palette.text, LEFT + 32, end + 114, 50);
+      box(LEFT, commentStart + 16, WIDTH, commentHeight, 14, palette.comment);
+      text('我的评注', fonts.brand, palette.accent, LEFT + 32, commentStart + 61);
+      rows(comment, commentFont, palette.text, LEFT + 32, commentStart + 114, 50);
     }
     if (title.length || meta.length) {
       ctx.fillStyle = palette.edge;

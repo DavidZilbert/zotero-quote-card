@@ -48,7 +48,7 @@ function makeCard(attachment, text, pageLabel, comment = '') {
     return [firstName, lastName].filter(Boolean).join(' ');
   }).filter(Boolean).join('、');
   return { text: plain(text), comment: plain(comment), title: plain(source.getField('title')),
-    author, page: plain(pageLabel) };
+    author, page: plain(pageLabel), itemID: source.id };
 }
 
 function onSelection({ reader, doc, params, append }) {
@@ -85,8 +85,10 @@ function onAnnotationMenu({ reader, params, append }) {
 function openPreview(card) {
   const owner = Zotero.getMainWindow();
   if (!owner || !card.text) return;
+  const translate = Zotero.PDFTranslate?.api?.translate;
   const win = owner.openDialog(`chrome://${PACKAGE}/content/preview.xhtml`, '',
-    'chrome,centerscreen,resizable,width=620,height=760', { wrappedJSObject: { card } });
+    'chrome,centerscreen,resizable,width=620,height=760',
+    { wrappedJSObject: { card, translate } });
   if (!win) return;
   previews.add(win);
   win.addEventListener('unload', () => previews.delete(win), { once: true });
