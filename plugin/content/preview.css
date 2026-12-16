@@ -1,8 +1,8 @@
 @font-face{font-family:"Quote Fraunces";src:url("fonts/Fraunces.woff2") format("woff2");font-style:normal;font-weight:100 900}
 @font-face{font-family:"Quote Newsreader";src:url("fonts/Newsreader.woff2") format("woff2");font-style:normal;font-weight:200 800}
 @font-face{font-family:"Quote Manrope";src:url("fonts/Manrope.woff2") format("woff2");font-style:normal;font-weight:200 800}
-:root{color-scheme:light dark;font:15px/1.5 system-ui,sans-serif;background:Canvas;color:CanvasText}
-#quote-card-preview{height:100vh;min-height:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+:root{color-scheme:light dark;font:15px/1.5 system-ui,sans-serif;background:Canvas;color:CanvasText;min-height:0;min-width:0;overflow:hidden}
+#quote-card-preview{position:fixed;inset:0;min-height:0;min-width:0;overflow:hidden;display:grid;grid-template-rows:auto minmax(0,1fr) auto}
 #scroll-area{display:grid;grid-template-columns:minmax(0,1fr) 18px;gap:3px;min-height:0;min-width:0}
 #quote-card-preview> #scroll-area>main{min-height:0;min-width:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior-y:contain;touch-action:pan-y;scrollbar-width:none;scrollbar-gutter:auto}
 #scroll-track{position:relative;min-height:0;margin:18px 4px 18px 0;border-radius:8px;background:#e0e5e2;touch-action:none;user-select:none;cursor:pointer}
