@@ -105,11 +105,20 @@ function onSelection({ reader, doc, params, append }) {
   button.className = 'toolbar-button wide-button';
   button.setAttribute('data-tabstop', '1');
   button.style.gap = '6px';
-  const icon = doc.createElementNS('http://www.w3.org/1999/xhtml', 'img');
-  icon.src = `chrome://${PACKAGE}/content/icons/Z-Card.svg`;
-  icon.alt = '';
-  icon.width = icon.height = 16;
-  icon.draggable = false;
+  function svgElement(tag, attributes) {
+    const node = doc.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
+    return node;
+  }
+  const icon = svgElement('svg', {
+    width: 16, height: 16, viewBox: '0 0 16 16', 'aria-hidden': 'true', focusable: 'false',
+  });
+  icon.style.cssText = 'flex:none;pointer-events:none';
+  icon.append(
+    svgElement('rect', { y: 4, width: 12, height: 12, rx: 1.3, fill: '#72BDEF' }),
+    svgElement('rect', { x: 3, width: 13, height: 13, rx: 1.3, fill: '#218ADF' }),
+    svgElement('path', { fill: 'white', d: 'M6 2.5h7V4L8.5 9H13v1.5H6V9l4.5-5H6Z' }),
+  );
   button.append(icon, LABEL);
   button.addEventListener('click', () => {
     const attachment = Zotero.Items.get(reader.itemID);
