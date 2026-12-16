@@ -102,9 +102,15 @@ function onSelection({ reader, doc, params, append }) {
   if (reader.type !== 'pdf' || !plain(annotation?.text)) return;
   const button = doc.createElementNS('http://www.w3.org/1999/xhtml', 'button');
   button.type = 'button';
-  button.className = 'quote-card-selection';
-  button.textContent = LABEL;
-  button.style.cssText = 'display:block; width:100%; padding:6px 10px; margin-top:4px; border:1px solid currentColor; border-radius:5px; background:transparent; color:inherit; cursor:pointer; white-space:nowrap; font:inherit;';
+  button.className = 'toolbar-button wide-button';
+  button.setAttribute('data-tabstop', '1');
+  button.style.gap = '6px';
+  const icon = doc.createElementNS('http://www.w3.org/1999/xhtml', 'img');
+  icon.src = `chrome://${PACKAGE}/content/icons/Z-Card.svg`;
+  icon.alt = '';
+  icon.width = icon.height = 16;
+  icon.draggable = false;
+  button.append(icon, LABEL);
   button.addEventListener('click', () => {
     const attachment = Zotero.Items.get(reader.itemID);
     if (attachment) openPreview(makeCard(attachment, annotation.text, annotation.pageLabel), reader, annotation.position);

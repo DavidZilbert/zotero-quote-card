@@ -89,6 +89,17 @@
               "strict_max_version": "10.*"
             }
           }
+        },
+        {
+          "version": "1.2.16",
+          "update_link": "https://github.com/DavidZilbert/zotero-quote-card/releases/download/v1.2.16/zotero-quote-card.xpi",
+          "update_hash": "sha256:44d0ba19a270690f12b9454f4fc91bce38d566b1b1609372cfc23778c8122dd7",
+          "applications": {
+            "zotero": {
+              "strict_min_version": "10.0",
+              "strict_max_version": "10.*"
+            }
+          }
         }
       ]
     }

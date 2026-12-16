@@ -6,7 +6,7 @@ import json
 root = Path(__file__).resolve().parents[1]
 plugin = root / 'plugin'
 files = ('bootstrap.js', 'content/card.js', 'content/preview.xhtml',
-         'content/preview.css', 'content/preview.js') + tuple(
+         'content/preview.css', 'content/preview.js', 'content/icons/Z-Card.svg') + tuple(
     f'content/fonts/{family}{suffix}'
     for family in ('Fraunces', 'Newsreader', 'Manrope')
     for suffix in ('.woff2', '-OFL.txt')
