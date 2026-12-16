@@ -1,6 +1,6 @@
 const { classes: Cc, interfaces: Ci } = Components;
 const PACKAGE = 'jdsk-quote-card';
-const LABEL = '生成书摘卡片';
+const LABEL = '生成 Z·Card';
 const TEXT_ANNOTATIONS = new Set(['highlight', 'underline']);
 let chromeRegistration;
 let listeners = [];
@@ -35,6 +35,52 @@ function plain(value) {
     .trim() : '';
 }
 
+function annotationPosition(annotation) {
+  if (annotation?.position) return annotation.position;
+  try {
+    return JSON.parse(annotation?.annotationPosition || '{}');
+  } catch (_) {
+    return {};
+  }
+}
+
+async function getPageContext(reader, position) {
+  const pageIndex = position?.pageIndex;
+  const pdfDocument = reader?._internalReader?._primaryView?._iframeWindow
+    ?.PDFViewerApplication?.pdfDocument;
+  if (!pdfDocument) return {};
+  const context = { totalPages: pdfDocument.numPages };
+  if (!Number.isInteger(pageIndex)) return context;
+  context.pageNumber = pageIndex + 1;
+  try {
+    const outline = await pdfDocument.getOutline();
+    let chapter = null;
+    async function visit(items, depth = 0) {
+      for (const item of items || []) {
+        let itemPage = -1;
+        if (item.dest) {
+          const destination = typeof item.dest === 'string'
+            ? await pdfDocument.getDestination(item.dest) : item.dest;
+          const ref = destination?.[0];
+          if (Number.isInteger(ref)) itemPage = ref;
+          else if (ref) itemPage = await pdfDocument.getPageIndex(ref);
+        }
+        if (itemPage >= 0 && itemPage <= pageIndex
+          && (!chapter || itemPage > chapter.pageIndex
+            || (itemPage === chapter.pageIndex && depth > chapter.depth))) {
+          chapter = { title: plain(item.title), pageIndex: itemPage, depth };
+        }
+        await visit(item.items, depth + 1);
+      }
+    }
+    await visit(outline);
+    if (chapter?.title) context.chapter = chapter.title;
+  } catch (err) {
+    Zotero.logError(err);
+  }
+  return context;
+}
+
 function makeCard(attachment, text, pageLabel, comment = '') {
   const source = (attachment.parentID && Zotero.Items.get(attachment.parentID)) || attachment;
   const creators = source.getCreators();
@@ -48,7 +94,7 @@ function makeCard(attachment, text, pageLabel, comment = '') {
     return [firstName, lastName].filter(Boolean).join(' ');
   }).filter(Boolean).join('、');
   return { text: plain(text), comment: plain(comment), title: plain(source.getField('title')),
-    author, page: plain(pageLabel), itemID: source.id };
+    author, username: plain(Zotero.Users.getCurrentUsername()), page: plain(pageLabel), itemID: source.id };
 }
 
 function onSelection({ reader, doc, params, append }) {
@@ -61,7 +107,7 @@ function onSelection({ reader, doc, params, append }) {
   button.style.cssText = 'display:block; width:100%; padding:6px 10px; margin-top:4px; border:1px solid currentColor; border-radius:5px; background:transparent; color:inherit; cursor:pointer; white-space:nowrap; font:inherit;';
   button.addEventListener('click', () => {
     const attachment = Zotero.Items.get(reader.itemID);
-    if (attachment) openPreview(makeCard(attachment, annotation.text, annotation.pageLabel));
+    if (attachment) openPreview(makeCard(attachment, annotation.text, annotation.pageLabel), reader, annotation.position);
   });
   append(button);
 }
@@ -77,14 +123,15 @@ function onAnnotationMenu({ reader, params, append }) {
     setTimeout(() => {
       if (!chromeRegistration) return;
       openPreview(makeCard(attachment, annotation.annotationText, annotation.annotationPageLabel,
-        annotation.annotationComment));
+        annotation.annotationComment), reader, annotationPosition(annotation));
     }, 50);
   } });
 }
 
-function openPreview(card) {
+async function openPreview(card, reader, position) {
   const owner = Zotero.getMainWindow();
   if (!owner || !card.text) return;
+  Object.assign(card, await getPageContext(reader, position));
   const translate = Zotero.PDFTranslate?.api?.translate;
   const win = owner.openDialog(`chrome://${PACKAGE}/content/preview.xhtml`, '',
     'chrome,centerscreen,resizable,width=620,height=760',

@@ -1,7 +1,7 @@
 'use strict';
 
 const QuoteCard = (() => {
-  const W = 1080, MAX_HEIGHT = 4600, LEFT = 116, WIDTH = W - 2 * LEFT;
+  const W = 1080, MAX_HEIGHT = 4600;
   const sans = '"Microsoft YaHei UI", "Microsoft YaHei", "微软雅黑", sans-serif';
   const fonts = { brand: `600 24px ${sans}`, mark: '145px Georgia, serif',
     title: `600 33px ${sans}`, meta: `28px ${sans}` };
@@ -100,11 +100,20 @@ const QuoteCard = (() => {
     return result;
   }
 
-  function render(canvas, card, theme, includeComment, fontChoice = 'auto', includeTranslation = false) {
+  function render(canvas, card, theme, includeComment, fontChoice = 'auto', includeTranslation = false, layoutWidth = 470) {
     const ctx = canvas.getContext('2d');
     const palette = themes[theme] || themes.paper;
-    const bodyFont = `46px ${bodyFamilies(card.text, fontChoice)}`;
-    const commentFont = `31px ${bodyFamilies(card.comment || '', fontChoice)}`;
+    const scale = Math.max(0.4, layoutWidth / 470);
+    const inverseScale = 1 / scale;
+    const LEFT = Math.round(116 * inverseScale);
+    const WIDTH = W - 2 * LEFT;
+    const bodyFont = `${46 * inverseScale}px ${bodyFamilies(card.text, fontChoice)}`;
+    const commentFont = `${31 * inverseScale}px ${bodyFamilies(card.comment || '', fontChoice)}`;
+    const bodyLineHeight = 75 * inverseScale;
+    const translationLineHeight = 61 * inverseScale;
+    const commentLineHeight = 50 * inverseScale;
+    const titleFont = `${33 * inverseScale}px ${sans}`;
+    const metaFont = `${28 * inverseScale}px ${sans}`;
     if (card.text.length > 6000 || (includeComment && card.comment.length > 6000)
       || (includeTranslation && (card.translation || '').length > 6000)) throw new RangeError('摘录、译文或评注过长，请缩短内容后重试。');
     function lines(text, font, width = WIDTH) {
@@ -113,17 +122,20 @@ const QuoteCard = (() => {
       return wrap(ctx, text, width);
     }
     const body = lines(card.text, bodyFont);
-    const title = lines(card.title, fonts.title);
-    const meta = lines([card.author, card.page && `页码 ${card.page}`].filter(Boolean).join('  ·  '), fonts.meta);
-    const bodyY = 280;
-    const end = bodyY + body.length * 75;
-    const translation = includeTranslation ? lines(card.translation || '', `36px ${bodyFamilies(card.translation || '', fontChoice)}`) : [];
-    const translatedEnd = end + (translation.length ? translation.length * 61 + 76 : 0);
-    const comment = includeComment ? lines(card.comment, commentFont, WIDTH - 64) : [];
+    const title = lines(card.title, titleFont);
+    const pageNumber = card.pageNumber || (/^\d+$/u.test(card.page || '') ? Number(card.page) : null);
+    const pageInfo = pageNumber
+      ? `P${pageNumber}${card.totalPages ? `/P${card.totalPages}` : ''}` : card.page;
+    const meta = lines([card.author, card.chapter, pageInfo].filter(Boolean).join('  ·  '), metaFont);
+    const bodyY = Math.round(280 * inverseScale);
+    const end = bodyY + body.length * bodyLineHeight;
+    const translation = includeTranslation ? lines(card.translation || '', `${36 * inverseScale}px ${bodyFamilies(card.translation || '', fontChoice)}`) : [];
+    const translatedEnd = end + (translation.length ? translation.length * translationLineHeight + 98 * inverseScale : 0);
+    const comment = includeComment ? lines(card.comment, commentFont, WIDTH - 64 * inverseScale) : [];
     const commentStart = translatedEnd;
-    const commentHeight = comment.length ? comment.length * 50 + 92 : 0;
-    const sourceY = commentStart + (comment.length ? commentHeight + 30 : 0) + (translation.length || comment.length ? 34 : 52);
-    const H = Math.max(920, sourceY + 36 + title.length * 49 + meta.length * 44 + 90);
+    const commentHeight = comment.length ? comment.length * commentLineHeight + 92 * inverseScale : 0;
+    const sourceY = commentStart + (comment.length ? commentHeight + 30 * inverseScale : 0) + (translation.length || comment.length ? 34 * inverseScale : 52 * inverseScale);
+    const H = Math.max(920 * inverseScale, sourceY + 36 * inverseScale + title.length * 49 * inverseScale + meta.length * 44 * inverseScale + 90 * inverseScale);
     if (H > MAX_HEIGHT) throw new RangeError('卡片过长，请缩短选区或关闭评注后重试。');
     canvas.width = W;
     canvas.height = H;
@@ -153,29 +165,36 @@ const QuoteCard = (() => {
     function rows(values, font, color, x, y, dy) {
       values.forEach((line, i) => text(line, font, color, x, y + i * dy));
     }
-    box(44, 44, W - 88, H - 88, 20, palette.panel, palette.edge);
-    box(LEFT, 108, 23, 14, 7, palette.accent);
-    text('书 摘', fonts.brand, palette.accent, LEFT + 42, 124);
-    text('“', fonts.mark, palette.faint, LEFT - 8, 277);
-    rows(body, bodyFont, palette.text, LEFT, bodyY + 41, 75);
+    box(0, 0, W, H, 20 * inverseScale, palette.panel, palette.edge);
+    box(LEFT, 108 * inverseScale, 23 * inverseScale, 14 * inverseScale, 7 * inverseScale, palette.accent);
+    text('书 摘', `${46 * inverseScale}px ${sans}`, palette.accent, LEFT + 42 * inverseScale, 124 * inverseScale);
+    text('“', `${145 * inverseScale}px Georgia, serif`, palette.faint, LEFT - 8 * inverseScale, 277 * inverseScale);
+    rows(body, bodyFont, palette.text, LEFT, bodyY + 41 * inverseScale, bodyLineHeight);
     if (translation.length) {
-      const dividerY = end + 32;
+      const dividerY = end + 32 * inverseScale;
       ctx.fillStyle = palette.edge;
-      ctx.fillRect(LEFT, dividerY, WIDTH, 2);
-      text('译 文', fonts.brand, palette.accent, LEFT, end + 68);
-      rows(translation, `36px ${bodyFamilies(card.translation, fontChoice)}`, palette.text, LEFT, end + 132, 61);
+      ctx.fillRect(LEFT, dividerY, WIDTH, 2 * inverseScale);
+      text('译 文', `${46 * inverseScale}px ${sans}`, palette.accent, LEFT, end + 92 * inverseScale);
+      rows(translation, `${36 * inverseScale}px ${bodyFamilies(card.translation, fontChoice)}`, palette.text, LEFT, end + 154 * inverseScale, translationLineHeight);
     }
     if (comment.length) {
-      box(LEFT, commentStart + 16, WIDTH, commentHeight, 14, palette.comment);
-      text('我的评注', fonts.brand, palette.accent, LEFT + 32, commentStart + 61);
-      rows(comment, commentFont, palette.text, LEFT + 32, commentStart + 114, 50);
+      box(LEFT, commentStart + 16 * inverseScale, WIDTH, commentHeight, 14 * inverseScale, palette.comment);
+      text('我的评注', `${24 * inverseScale}px ${sans}`, palette.accent, LEFT + 32 * inverseScale, commentStart + 61 * inverseScale);
+      rows(comment, commentFont, palette.text, LEFT + 32 * inverseScale, commentStart + 114 * inverseScale, commentLineHeight);
     }
     if (title.length || meta.length) {
       ctx.fillStyle = palette.edge;
-      const footer = Math.max(sourceY, H - 126 - title.length * 49 - meta.length * 44);
-      ctx.fillRect(LEFT, footer, 80, 3);
-      rows(title, fonts.title, palette.text, LEFT, footer + 55, 49);
-      rows(meta, fonts.meta, palette.muted, LEFT, footer + 52 + title.length * 49, 44);
+      const footer = Math.max(sourceY, H - 126 * inverseScale - title.length * 49 * inverseScale - meta.length * 44 * inverseScale);
+      ctx.fillRect(LEFT, footer, 80 * inverseScale, 3 * inverseScale);
+      rows(title, titleFont, palette.text, LEFT, footer + 55 * inverseScale, 49 * inverseScale);
+      rows(meta, metaFont, palette.muted, LEFT, footer + 52 * inverseScale + title.length * 49 * inverseScale, 44 * inverseScale);
+    }
+    if (card.username) {
+      ctx.font = metaFont;
+      ctx.fillStyle = palette.muted;
+      ctx.textAlign = 'right';
+      ctx.fillText(`by ${card.username}`, W - LEFT, H - 36 * inverseScale);
+      ctx.textAlign = 'left';
     }
     return { width: W, height: H };
   }

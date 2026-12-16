@@ -3,9 +3,10 @@
 @font-face{font-family:"Quote Manrope";src:url("fonts/Manrope.woff2") format("woff2");font-style:normal;font-weight:200 800}
 :root{color-scheme:light dark;font:15px/1.5 system-ui,sans-serif;background:Canvas;color:CanvasText;min-height:0;min-width:0;overflow:hidden}
 #quote-card-preview{position:fixed;inset:0;min-height:0;min-width:0;overflow:hidden;display:grid;grid-template-rows:auto minmax(0,1fr) auto}
-#scroll-area{display:grid;grid-template-columns:minmax(0,1fr) 18px;gap:3px;min-height:0;min-width:0}
-#quote-card-preview> #scroll-area>main{min-height:0;min-width:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior-y:contain;touch-action:pan-y;scrollbar-width:none;scrollbar-gutter:auto}
-#scroll-track{position:relative;min-height:0;margin:18px 4px 18px 0;border-radius:8px;background:#e0e5e2;touch-action:none;user-select:none;cursor:pointer}
+#quote-card-preview>header,#quote-card-preview>footer{min-height:0;min-width:0}
+#scroll-area{position:relative;min-height:0;min-width:0;overflow:hidden}
+#quote-card-preview> #scroll-area>main{box-sizing:border-box;width:100%;height:100%;min-height:0;min-width:0;padding:18px 34px 18px 18px;overflow-x:hidden;overflow-y:auto;overscroll-behavior-y:contain;touch-action:pan-y;scrollbar-width:none;scrollbar-gutter:auto}
+#scroll-track{position:absolute;z-index:1;inset:18px 8px 18px auto;width:10px;border-radius:8px;background:#e0e5e2;touch-action:none;user-select:none;cursor:pointer}
 #scroll-track[hidden]{display:none}
 #scroll-thumb{position:absolute;inset-block-start:0;inset-inline:0;margin-inline:auto;width:10px;min-height:32px;border-radius:8px;background:#79948a;cursor:grab}
 #scroll-thumb:hover{background:#54786b}
@@ -27,8 +28,8 @@ h1{margin:0 0 8px;font-size:20px}
 .quote-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 #translate{border:1px solid #3c6e5e;border-radius:6px;padding:5px 10px;background:#146e61;color:white;font:inherit;cursor:pointer}
 #translate:disabled{opacity:.55;cursor:default}
-main{padding:18px;overflow:auto;background:color-mix(in srgb,CanvasText 6%,Canvas)}
-canvas{display:block;width:100%;max-width:470px;height:auto;margin:auto;box-shadow:0 5px 25px #0003}
+#preview{background:color-mix(in srgb,CanvasText 6%,Canvas)}
+canvas{display:block;width:100%;max-width:100%;min-width:0;height:auto;margin:0 auto;box-shadow:0 5px 25px #0003}
 canvas[hidden]{display:none}
 footer{border-top:1px solid color-mix(in srgb,CanvasText 16%,Canvas)}
 #status{margin:0 auto 0 0;font-size:13px;overflow-wrap:anywhere}

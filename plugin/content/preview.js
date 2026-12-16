@@ -17,6 +17,7 @@ let ready = false;
 let saving = false;
 let translating = false;
 let renderId = 0;
+let layoutWidth = 470;
 let scrollDrag;
 
 function updateScrollbar() {
@@ -126,7 +127,7 @@ async function updatePreview() {
     if (!card?.text) throw new Error('没有可生成书摘的文字。');
     await QuoteCard.loadFont(document.fonts, font.value);
     if (id !== renderId) return;
-    const {width, height} = QuoteCard.render(canvas, card, theme.value, comment.checked, font.value, includeTranslation.checked);
+    const {width, height} = QuoteCard.render(canvas, card, theme.value, comment.checked, font.value, includeTranslation.checked, layoutWidth);
     canvas.hidden = false;
     status.textContent = `${width} × ${height} 像素`;
     ready = true;
@@ -181,7 +182,7 @@ async function saveCard() {
   try {
     const { FilePicker } = ChromeUtils.importESModule('chrome://zotero/content/modules/filePicker.mjs');
     const picker = new FilePicker();
-    picker.init(window, '保存书摘卡片', picker.modeSave);
+    picker.init(window, '保存 Z·Card', picker.modeSave);
     picker.appendFilter('PNG 图片', '*.png');
     picker.defaultString = QuoteCard.filename(card.title);
     picker.defaultExtension = 'png';
@@ -214,6 +215,17 @@ document.addEventListener('DOMContentLoaded', () => {
   comment.addEventListener('change', updatePreview);
   includeTranslation.addEventListener('change', updatePreview);
   const preview = $('preview');
+  const updateLayoutWidth = () => {
+    const nextWidth = Math.max(280, preview.clientWidth - 52);
+    if (Math.abs(nextWidth - layoutWidth) < 2) return;
+    layoutWidth = nextWidth;
+    updatePreview();
+  };
+  if (typeof ResizeObserver === 'function') {
+    const layoutObserver = new ResizeObserver(updateLayoutWidth);
+    layoutObserver.observe(preview);
+    updateLayoutWidth();
+  }
   preview.addEventListener('keydown', (event) => {
     const steps = { PageDown: preview.clientHeight * 0.85, PageUp: -preview.clientHeight * 0.85,
       ArrowDown: 72, ArrowUp: -72, Home: -preview.scrollTop, End: preview.scrollHeight };
