@@ -107,36 +107,46 @@ const QuoteCard = (() => {
     const inverseScale = 1 / scale;
     const LEFT = Math.round(116 * inverseScale);
     const WIDTH = W - 2 * LEFT;
-    const bodyFont = `${46 * inverseScale}px ${bodyFamilies(card.text, fontChoice)}`;
-    const commentFont = `${31 * inverseScale}px ${bodyFamilies(card.comment || '', fontChoice)}`;
-    const bodyLineHeight = 75 * inverseScale;
-    const translationLineHeight = 61 * inverseScale;
-    const commentLineHeight = 50 * inverseScale;
+    const parts = card.segments || [card];
     const titleFont = `${33 * inverseScale}px ${sans}`;
     const metaFont = `${28 * inverseScale}px ${sans}`;
-    if (card.text.length > 6000 || (includeComment && card.comment.length > 6000)
-      || (includeTranslation && (card.translation || '').length > 6000)) throw new RangeError('摘录、译文或评注过长，请缩短内容后重试。');
     function lines(text, font, width = WIDTH) {
       if (!text) return [];
+      if (text.length > 6000) throw new RangeError('单段内容超过 6000 字，请缩短后重试。');
       ctx.font = font;
       return wrap(ctx, text, width);
     }
-    const body = lines(card.text, bodyFont);
+    function locationLabel(item) {
+      const page = item.pageNumber || item.page;
+      const label = page && /^\d+$/.test(page) ? `P${page}${item.totalPages ? `/P${item.totalPages}` : ''}` : page;
+      return [item.chapter, label].filter(Boolean).join('  ·  ');
+    }
     const title = lines(card.title, titleFont);
-    const pageNumber = card.pageNumber || (/^\d+$/u.test(card.page || '') ? Number(card.page) : null);
-    const pageInfo = pageNumber
-      ? `P${pageNumber}${card.totalPages ? `/P${card.totalPages}` : ''}` : card.page;
-    const meta = lines([card.author, card.chapter, pageInfo].filter(Boolean).join('  ·  '), metaFont);
-    const bodyY = Math.round(280 * inverseScale);
-    const end = bodyY + body.length * bodyLineHeight;
-    const translation = includeTranslation ? lines(card.translation || '', `${36 * inverseScale}px ${bodyFamilies(card.translation || '', fontChoice)}`) : [];
-    const translatedEnd = end + (translation.length ? translation.length * translationLineHeight + 98 * inverseScale : 0);
-    const comment = includeComment ? lines(card.comment, commentFont, WIDTH - 64 * inverseScale) : [];
-    const commentStart = translatedEnd;
-    const commentHeight = comment.length ? comment.length * commentLineHeight + 92 * inverseScale : 0;
-    const sourceY = commentStart + (comment.length ? commentHeight + 30 * inverseScale : 0) + (translation.length || comment.length ? 34 * inverseScale : 52 * inverseScale);
-    const H = Math.max(920 * inverseScale, sourceY + 36 * inverseScale + title.length * 49 * inverseScale + meta.length * 44 * inverseScale + 90 * inverseScale);
-    if (H > MAX_HEIGHT) throw new RangeError('卡片过长，请缩短选区或关闭评注后重试。');
+    const meta = lines([card.author, parts.length === 1 && locationLabel(parts[0])].filter(Boolean).join('  ·  '), metaFont);
+    const s = inverseScale;
+    let sourceY = 280 * s;
+    const blocks = [];
+    const tooTall = () => new RangeError(parts.length > 1 ? '合并超过 4600px，请拉宽窗口、减少勾选或逐段导出。' : '此段超过 4600px，请拉宽窗口或缩短内容。');
+    for (const item of parts) {
+      const fontFor = (size, text) => `${size * s}px ${bodyFamilies(text || '', fontChoice)}`;
+      const bodyFont = fontFor(46, item.text);
+      const translationFont = fontFor(36, item.translation);
+      const commentFont = fontFor(31, item.comment);
+      const body = lines(item.text, bodyFont);
+      const translation = includeTranslation ? lines(item.translation, translationFont) : [];
+      const comment = includeComment ? lines(item.comment, commentFont, WIDTH - 64 * s) : [];
+      const location = parts.length > 1 ? lines(locationLabel(item), metaFont) : [];
+      const bodyY = sourceY + (blocks.length ? 84 * s : 0);
+      const end = bodyY + body.length * 75 * s;
+      const commentStart = end + (translation.length ? translation.length * 61 + 98 : 0) * s;
+      const commentHeight = comment.length ? (comment.length * 50 + 92) * s : 0;
+      const locationY = commentStart + commentHeight + (comment.length ? 30 : 0) * s + (translation.length || comment.length ? 34 : 52) * s;
+      sourceY = locationY + location.length * 44 * s;
+      if (sourceY > MAX_HEIGHT) throw tooTall();
+      blocks.push({ id: item.id, top: bodyY - 8 * s, bottom: sourceY, bodyFont, translationFont, commentFont, body, translation, comment, location, bodyY, end, commentStart, commentHeight, locationY });
+    }
+    const H = Math.ceil(Math.max(920 * s, sourceY + (126 + title.length * 49 + meta.length * 44) * s));
+    if (H > MAX_HEIGHT) throw tooTall();
     canvas.width = W;
     canvas.height = H;
     ctx.textBaseline = 'alphabetic';
@@ -169,18 +179,28 @@ const QuoteCard = (() => {
     box(LEFT, 108 * inverseScale, 23 * inverseScale, 14 * inverseScale, 7 * inverseScale, palette.accent);
     text('书 摘', `${46 * inverseScale}px ${sans}`, palette.accent, LEFT + 42 * inverseScale, 124 * inverseScale);
     text('“', `${145 * inverseScale}px Georgia, serif`, palette.faint, LEFT - 8 * inverseScale, 277 * inverseScale);
-    rows(body, bodyFont, palette.text, LEFT, bodyY + 41 * inverseScale, bodyLineHeight);
-    if (translation.length) {
-      const dividerY = end + 32 * inverseScale;
-      ctx.fillStyle = palette.edge;
-      ctx.fillRect(LEFT, dividerY, WIDTH, 2 * inverseScale);
-      text('译 文', `${46 * inverseScale}px ${sans}`, palette.accent, LEFT, end + 92 * inverseScale);
-      rows(translation, `${36 * inverseScale}px ${bodyFamilies(card.translation, fontChoice)}`, palette.text, LEFT, end + 154 * inverseScale, translationLineHeight);
-    }
-    if (comment.length) {
-      box(LEFT, commentStart + 16 * inverseScale, WIDTH, commentHeight, 14 * inverseScale, palette.comment);
-      text('我的评注', `${24 * inverseScale}px ${sans}`, palette.accent, LEFT + 32 * inverseScale, commentStart + 61 * inverseScale);
-      rows(comment, commentFont, palette.text, LEFT + 32 * inverseScale, commentStart + 114 * inverseScale, commentLineHeight);
+    for (const [index, block] of blocks.entries()) {
+      const { bodyFont, translationFont, commentFont, body, translation, comment, location, bodyY, end, commentStart, commentHeight, locationY } = block;
+      if (index) {
+        ctx.textAlign = 'center';
+        text('·  ·  ·', bodyFont, palette.faint, W / 2, bodyY - 38 * s);
+        ctx.textAlign = 'left';
+      }
+      rows(body, bodyFont, palette.text, LEFT, bodyY + 41 * s, 75 * s);
+      if (translation.length) {
+        ctx.fillStyle = palette.edge;
+        ctx.fillRect(LEFT, end + 32 * s, WIDTH, 2 * s);
+        text('译 文', `${46 * s}px ${sans}`, palette.accent, LEFT, end + 92 * s);
+        rows(translation, translationFont, palette.text, LEFT, end + 154 * s, 61 * s);
+      }
+      if (comment.length) {
+        box(LEFT, commentStart + 16 * s, WIDTH, commentHeight, 14 * s, palette.comment);
+        text('我的评注', `${24 * s}px ${sans}`, palette.accent, LEFT + 32 * s, commentStart + 61 * s);
+        rows(comment, commentFont, palette.text, LEFT + 32 * s, commentStart + 114 * s, 50 * s);
+      }
+      ctx.textAlign = 'right';
+      rows(location, metaFont, palette.muted, W - LEFT, locationY + 20 * s, 44 * s);
+      ctx.textAlign = 'left';
     }
     if (title.length || meta.length) {
       ctx.fillStyle = palette.edge;
@@ -196,7 +216,7 @@ const QuoteCard = (() => {
       ctx.fillText(`by ${card.username}`, W - LEFT, H - 36 * inverseScale);
       ctx.textAlign = 'left';
     }
-    return { width: W, height: H };
+    return { width: W, height: H, regions: blocks.map(({ id, top, bottom }) => ({ id, top, bottom })) };
   }
 
   function filename(title) {

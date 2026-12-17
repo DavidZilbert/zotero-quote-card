@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Z·Card",
-  "version": "1.2.17",
+  "version": "1.3.11",
   "description": "将 Zotero PDF 中的选区和划线生成可分享的高清卡片。",
   "homepage_url": "https://github.com/DavidZilbert/zotero-quote-card",
   "applications": {

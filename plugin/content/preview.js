@@ -1,247 +1,355 @@
 'use strict';
+const arg = window.arguments[0];
+const bridge = arg.wrappedJSObject || arg;
+const $ = id => document.getElementById(id);
+const html = tag => document.createElementNS('http://www.w3.org/1999/xhtml', tag);
+const canvas = $('card'), preview = $('preview'), statusLine = $('status');
+const items = () => bridge.list.items;
+const selected = () => items().filter(item => item.checked);
+let index = 0, busy = false, cancelled = false, generation = 0, failed = [], width = 470;
 
-const arg = window.arguments?.[0];
-const card = (arg?.wrappedJSObject || arg)?.card;
-const translate = (arg?.wrappedJSObject || arg)?.translate;
-const $ = (id) => document.getElementById(id);
-const canvas = $('card');
-const theme = $('theme');
-const font = $('font');
-const comment = $('comment');
-const includeTranslation = $('include-translation');
-const translateButton = $('translate');
-const translationOption = $('translation-option');
-const status = $('status');
-const save = $('save');
-let ready = false;
-let saving = false;
-let translating = false;
-let renderId = 0;
-let layoutWidth = 470;
-let scrollDrag;
-
+function settings() {
+  return [$('theme').value, $('comment').checked, $('font').value, $('include-translation').checked, width];
+}
+function snapshot() {
+  return Array.from(selected(), item => ({ ...item }));
+}
+function payload(parts) {
+  return { ...parts[0], segments: parts };
+}
 function updateScrollbar() {
-  const track = $('scroll-track');
-  const thumb = $('scroll-thumb');
-  const preview = $('preview');
-  const scrollRange = preview.scrollHeight - preview.clientHeight;
-  const visible = scrollRange > 1;
-  track.hidden = !visible;
-  track.setAttribute('aria-disabled', String(!visible));
-  if (!visible) {
-    track.removeAttribute('aria-valuetext');
-    return;
-  }
-  const trackHeight = track.clientHeight;
-  if (!trackHeight) return;
-  const thumbHeight = Math.min(trackHeight, Math.max(36, trackHeight * preview.clientHeight / preview.scrollHeight));
-  const thumbRange = trackHeight - thumbHeight;
-  const ratio = Math.max(0, Math.min(1, preview.scrollTop / scrollRange));
-  thumb.style.height = `${thumbHeight}px`;
-  thumb.style.transform = `translateY(${thumbRange * ratio}px)`;
-  track.setAttribute('aria-valuenow', String(Math.round(ratio * 100)));
-  track.setAttribute('aria-valuetext', `已滚动 ${Math.round(ratio * 100)}%`);
-}
-
-function setScrollFromPointer(clientY, offset) {
-  const preview = $('preview');
-  const track = $('scroll-track');
-  const thumb = $('scroll-thumb');
-  const trackRect = track.getBoundingClientRect();
-  const thumbRange = track.clientHeight - thumb.offsetHeight;
+  const track = $('scroll-track'), thumb = $('scroll-thumb');
   const range = preview.scrollHeight - preview.clientHeight;
-  if (thumbRange <= 0 || range <= 0) return;
-  const top = Math.max(0, Math.min(thumbRange, clientY - trackRect.top - offset));
-  preview.scrollTop = top / thumbRange * range;
+  track.hidden = range <= 1;
+  if (track.hidden) return;
+  const h = track.clientHeight;
+  const size = Math.min(h, Math.max(36, h * preview.clientHeight / preview.scrollHeight));
+  const fraction = Math.min(1, Math.max(0, preview.scrollTop / range));
+  thumb.style.height = `${size}px`;
+  thumb.style.transform = `translateY(${(h - size) * fraction}px)`;
+  track.setAttribute('aria-valuenow', String(Math.round(fraction * 100)));
 }
-
 function setupScrollbar() {
-  const track = $('scroll-track');
-  const thumb = $('scroll-thumb');
-  const preview = $('preview');
-  let pointerId = null;
-  let pointerOffset = 0;
-  preview.addEventListener('scroll', updateScrollbar, { passive: true });
-  track.addEventListener('pointerdown', (event) => {
-    if (track.hidden || event.button !== 0) return;
-    event.preventDefault();
-    pointerId = event.pointerId;
-    if (event.target === thumb) {
-      pointerOffset = event.clientY - thumb.getBoundingClientRect().top;
-    } else {
-      pointerOffset = thumb.offsetHeight / 2;
-      setScrollFromPointer(event.clientY, pointerOffset);
-    }
-    track.setPointerCapture(pointerId);
-  });
-  track.addEventListener('pointermove', (event) => {
-    if (event.pointerId === pointerId) setScrollFromPointer(event.clientY, pointerOffset);
-  });
-  const endDrag = (event) => {
-    if (event.pointerId === pointerId) pointerId = null;
+  const track = $('scroll-track'), thumb = $('scroll-thumb');
+  let offset = 0;
+  function move(e) {
+    const travel = track.clientHeight - thumb.offsetHeight;
+    if (travel > 0) preview.scrollTop = (e.clientY - track.getBoundingClientRect().top - offset) / travel * (preview.scrollHeight - preview.clientHeight);
+  }
+  track.onpointerdown = e => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    offset = e.target === thumb ? e.clientY - thumb.getBoundingClientRect().top : thumb.offsetHeight / 2;
+    track.setPointerCapture(e.pointerId);
+    move(e);
   };
-  track.addEventListener('pointerup', endDrag);
-  track.addEventListener('pointercancel', endDrag);
-  track.addEventListener('keydown', (event) => {
+  track.onpointermove = e => { if (track.hasPointerCapture(e.pointerId)) move(e); };
+  preview.onscroll = updateScrollbar;
+  track.onkeydown = preview.onkeydown = e => {
     const page = preview.clientHeight * 0.85;
-    const steps = { ArrowDown: 72, ArrowUp: -72, PageDown: page, PageUp: -page,
-      Home: -preview.scrollTop, End: preview.scrollHeight };
-    if (!(event.key in steps) || track.hidden) return;
-    event.preventDefault();
-    preview.scrollBy({ top: steps[event.key], behavior: 'auto' });
-  });
-  if (typeof ResizeObserver === 'function') {
-    const observer = new ResizeObserver(updateScrollbar);
-    observer.observe(preview);
-    observer.observe($('card'));
-  }
-}
-
-function setupPickers() {
-  const popup = $('font-options');
-  for (const [group, items] of QuoteCard.fontGroups) {
-    popup.append(document.createXULElement('menuseparator'));
-    const heading = document.createXULElement('menuitem');
-    heading.className = 'font-group';
-    heading.setAttribute('label', group);
-    heading.setAttribute('disabled', 'true');
-    popup.append(heading);
-    for (const [value, label] of items) {
-      const item = document.createXULElement('menuitem');
-      item.setAttribute('value', value);
-      item.setAttribute('label', label);
-      popup.append(item);
+    const steps = { ArrowUp: -72, ArrowDown: 72, PageUp: -page, PageDown: page, Home: -preview.scrollTop, End: preview.scrollHeight };
+    if (!(e.key in steps)) return;
+    e.preventDefault();
+    preview.scrollTop += steps[e.key];
+  };
+  track.onwheel = e => { preview.scrollTop += e.deltaY * (e.deltaMode === 1 ? 18 : 1); };
+  const observer = new ResizeObserver(([entry]) => {
+    const next = entry.contentRect.width;
+    if (next > 0 && next !== width) {
+      width = next;
+      if (!busy) render();
     }
-  }
-  theme.value = 'paper';
-  font.value = 'auto';
-  theme.addEventListener('command', updatePreview);
-  font.addEventListener('command', updatePreview);
+    updateScrollbar();
+  });
+  observer.observe(preview);
 }
 
-async function updatePreview() {
-  const id = ++renderId;
-  ready = false;
-  save.disabled = true;
+async function render() {
+  editor.reset();
+  const id = ++generation;
+  const parts = snapshot();
+  const individual = $('individual').checked;
+  index = Math.max(0, Math.min(index, parts.length - 1));
+  $('prev').hidden = $('next').hidden = $('index').hidden = !individual;
+  $('prev').disabled = index === 0;
+  $('next').disabled = index + 1 >= parts.length;
+  $('index').textContent = `${parts.length ? index + 1 : 0}/${parts.length}`;
+  $('export').disabled = busy || !parts.length;
+  $('stash').disabled = busy || !parts.length || bridge.list.stashView;
+  $('save').disabled = true;
+  $('batch').disabled = busy || !parts.length;
+  $('retry').hidden = !failed.length;
+  $('retry').disabled = busy;
+  $('translate').disabled = busy || !parts.length;
   try {
-    if (!card?.text) throw new Error('没有可生成书摘的文字。');
-    await QuoteCard.loadFont(document.fonts, font.value);
-    if (id !== renderId) return;
-    const {width, height} = QuoteCard.render(canvas, card, theme.value, comment.checked, font.value, includeTranslation.checked, layoutWidth);
+    if (!parts.length) throw new Error(items().length ? '请勾选段落' : '请在 PDF 中选中文字，点击 ＋ 收集');
+    const options = settings();
+    await QuoteCard.loadFont(document.fonts, options[2]);
+    if (id !== generation || busy) return;
+    const layout = QuoteCard.render(canvas, payload(individual ? [parts[index]] : parts), ...options);
     canvas.hidden = false;
-    status.textContent = `${width} × ${height} 像素`;
-    ready = true;
-    updateScrollbar();
-  } catch (err) {
-    if (id !== renderId) return;
+    if (!individual && parts.length > 1) editor.mount(layout);
+    statusLine.textContent = `${canvas.width} × ${canvas.height} 像素`;
+    $('save').disabled = false;
+  } catch (error) {
+    if (id !== generation) return;
     canvas.hidden = true;
-    status.textContent = err.message;
-    updateScrollbar();
+    statusLine.textContent = error.message;
   }
-  save.disabled = !ready || saving;
-  translateButton.disabled = saving || translating;
+  updateScrollbar();
 }
 
+function panel(open) {
+  $('panel').hidden = !open;
+  $('manage').setAttribute('aria-expanded', String(open));
+  if (open) $('all').focus();
+}
+function refresh(message = '') {
+  if (busy) return;
+  const list = items(), n = selected().length;
+  $('notice').textContent = message;
+  const multi = list.length > 1;
+  $('modes').hidden = bridge.list.stashView || !multi;
+  $('add').hidden = bridge.list.stashView;
+  $('manage').hidden = bridge.list.stashView || (!multi && n === list.length);
+  if (!multi) {
+    $('merged').checked = true;
+    if ($('manage').hidden) panel(false);
+  }
+  $('add').textContent = '＋ 添加段落';
+  $('manage').textContent = (n === list.length ? `共 ${n} 段` : `已选 ${n}/${list.length} 段`) + ' ▾';
+  $('count').textContent = `已选 ${n}/${list.length}`;
+  editor.sync();
+  $('all').checked = n > 0 && n === list.length;
+  $('all').indeterminate = n > 0 && n < list.length;
+  $('comment-option').hidden = !list.some(x => x.comment);
+  $('translation-option').hidden = !list.some(x => x.translation);
+  const container = $('segments');
+  const scroll = container.scrollTop;
+  container.replaceChildren();
+  function reorder(from, to) {
+    if (from < 0 || to < 0 || to >= list.length || from === to) return;
+    editor.move(list[from].id, to, list);
+  }
+  list.forEach((item, i) => {
+    const row = html('div'), label = html('label'), check = html('input'), summary = html('span');
+    row.className = 'segment';
+    row.draggable = true;
+    row.ondragstart = e => e.dataTransfer.setData('application/x-zcard-id', String(item.id));
+    row.ondragover = e => e.preventDefault();
+    row.ondrop = e => {
+      e.preventDefault();
+      const id = Number(e.dataTransfer.getData('application/x-zcard-id'));
+      reorder(list.findIndex(x => x.id === id), i);
+    };
+    check.type = 'checkbox';
+    check.checked = item.checked;
+    check.onchange = () => { item.checked = check.checked; bridge.changed(); };
+    const page = item.pageNumber ? `P${item.pageNumber}` : item.page;
+    summary.textContent = `${i + 1}${page ? ' · ' + page : ''}`;
+    label.append(check, summary);
+    row.append(label);
+    for (const [name, delta] of [['↑', -1], ['↓', 1], ['移除', 0]]) {
+      const button = html('button');
+      button.textContent = name;
+      button.disabled = i + delta < 0 || i + delta >= list.length;
+      button.onclick = () => {
+        if (delta) return reorder(i, i + delta);
+        editor.remove(item.id);
+      };
+      row.append(button);
+    }
+    container.append(row);
+  });
+  container.scrollTop = scroll;
+  failed = failed.filter(job => list.some(s => s.id === job.id && s.checked));
+  render();
+}
+function lock(value) {
+  if (value) { panel(false); editor.reset(); }
+  busy = value;
+  ++generation;
+  document.querySelector('header').inert = value;
+  for (const key of ['close', 'stash', 'export', 'save', 'batch', 'retry', 'theme', 'font']) $(key).disabled = value;
+  if (!value) {
+    $('stop').hidden = true;
+    refresh($('notice').textContent);
+  }
+}
 async function translateQuote() {
-  if (translating || saving) return;
-  if (typeof translate !== 'function') {
-    status.textContent = '未检测到 Translate for Zotero，请安装或启用该插件后重试。';
+  if (busy) return;
+  const notice = $('notice');
+  if (typeof bridge.translate !== 'function') {
+    notice.textContent = '请安装或启用 Translate for Zotero';
     return;
   }
-  translating = true;
-  translateButton.disabled = true;
-  translateButton.label = '翻译中…';
-  translateButton.textContent = '翻译中…';
+  const parts = selected();
+  const errors = [];
+  lock(true);
   try {
-    const task = await translate(card.text, { pluginID: 'quote-card@jdsk.local', itemID: card.itemID });
-    if (task.status !== 'success' || typeof task.result !== 'string' || !task.result.trim()) {
-      throw new Error(task.result || `翻译未完成（${task.status || '未知状态'}）。`);
+    for (const [i, item] of parts.entries()) {
+      if (item.translation) continue;
+      notice.textContent = `翻译中 ${i + 1}/${parts.length}`;
+      try {
+        const task = await bridge.translate(item.text, { pluginID: 'quote-card@jdsk.local', itemID: item.itemID });
+        if (task.status !== 'success' || !task.result?.trim()) throw new Error('翻译失败');
+        item.translation = task.result.trim();
+      } catch (err) { errors.push(i + 1); }
     }
-    card.translation = task.result.trim();
-    translationOption.hidden = false;
-    includeTranslation.checked = true;
-    status.textContent = '翻译完成';
-    await updatePreview();
-  } catch (err) {
-    card.translation = '';
-    translationOption.hidden = true;
-    includeTranslation.checked = false;
-    status.textContent = `翻译失败：${String(err?.message || err).slice(0, 240)}`;
-  } finally {
-    translating = false;
-    translateButton.disabled = false;
-    translateButton.label = '翻译摘录';
-    translateButton.textContent = '翻译摘录';
-  }
+    $('include-translation').checked = parts.some(x => x.translation);
+    notice.textContent = errors.length ? `选中项第 ${errors.join('、')} 段翻译失败，点击翻译摘录重试` : '翻译完成';
+  } finally { lock(false); }
 }
 
+function pickerFor(folder) {
+  const { FilePicker } = ChromeUtils.importESModule('chrome://zotero/content/modules/filePicker.mjs');
+  const picker = new FilePicker();
+  picker.init(window, folder ? '选择 Z·Card 导出文件夹' : '保存 Z·Card', folder ? picker.modeGetFolder : picker.modeSave);
+  return picker;
+}
+async function png(target) {
+  const blob = await new Promise(resolve => target.toBlob(resolve, 'image/png'));
+  if (!blob) throw new Error('无法生成 PNG');
+  return new Uint8Array(await blob.arrayBuffer());
+}
 async function saveCard() {
-  if (saving || !ready) return;
-  saving = true;
-  save.disabled = translateButton.disabled = theme.disabled = font.disabled = comment.disabled = includeTranslation.disabled = true;
+  if (busy || $('save').disabled) return;
+  const parts = snapshot(), options = settings();
+  if (!parts.length) return;
+  lock(true);
   try {
-    const { FilePicker } = ChromeUtils.importESModule('chrome://zotero/content/modules/filePicker.mjs');
-    const picker = new FilePicker();
-    picker.init(window, '保存 Z·Card', picker.modeSave);
+    const target = html('canvas');
+    await QuoteCard.loadFont(document.fonts, options[2]);
+    QuoteCard.render(target, payload(parts), ...options);
+    const picker = pickerFor(false);
     picker.appendFilter('PNG 图片', '*.png');
-    picker.defaultString = QuoteCard.filename(card.title);
+    picker.defaultString = QuoteCard.filename(parts[0].title);
     picker.defaultExtension = 'png';
     const result = await picker.show();
     if (![picker.returnOK, picker.returnReplace].includes(result)) return;
-    const image = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
-    if (!image) throw new Error('无法生成 PNG');
-    await IOUtils.write(picker.file, new Uint8Array(await image.arrayBuffer()));
-    status.textContent = '已保存 PNG';
-  } catch (err) {
-    status.textContent = `保存失败：${err.message}`;
-    console.error(err);
-  } finally {
-    saving = false;
-    theme.disabled = font.disabled = comment.disabled = includeTranslation.disabled = false;
-    translateButton.disabled = false;
-    translateButton.textContent = '翻译摘录';
-    save.disabled = !ready;
+    await IOUtils.write(picker.file, await png(target));
+    $('notice').textContent = '已保存 PNG';
+  } catch (err) { $('notice').textContent = `保存失败：${err.message}`; }
+  finally { lock(false); }
+}
+async function writeUnique(folder, base, bytes) {
+  for (let n = 0; ; n++) {
+    const path = PathUtils.join(folder, `${base}${n ? ` (${n})` : ''}.png`);
+    try {
+      await IOUtils.write(path, bytes, { mode: 'create' });
+      return;
+    } catch (err) {
+      if (err.name !== 'NoModificationAllowedError' || !await IOUtils.exists(path)) throw err;
+    }
   }
+}
+async function batch(retry) {
+  if (busy) return;
+  const jobs = snapshot().map((part, i) => ({ part, id: part.id, number: i + 1 }))
+    .filter(job => !retry || failed.some(old => old.id === job.id));
+  if (!jobs.length) return;
+  const options = settings(), notice = $('notice');
+  lock(true);
+  cancelled = false;
+  try {
+    const picker = pickerFor(true);
+    if (await picker.show() !== picker.returnOK) return;
+    const folder = picker.file;
+    await QuoteCard.loadFont(document.fonts, options[2]);
+    const target = html('canvas');
+    let saved = 0;
+    failed = [];
+    $('stop').hidden = false;
+    for (const job of jobs) {
+      if (cancelled || window.closed) break;
+      const { part, number } = job;
+      notice.textContent = `导出中 ${saved + failed.length + 1}/${jobs.length}`;
+      try {
+        QuoteCard.render(target, part, ...options);
+        const title = QuoteCard.filename(part.title).replace(/-书摘\.png$/, '');
+        const page = part.pageNumber || (/^\d+$/.test(part.page) ? part.page : '');
+        const base = `${title}-${String(number).padStart(3, '0')}${page ? '-P' + page : ''}`;
+        await writeUnique(folder, base, await png(target));
+        saved++;
+      } catch (err) { failed.push({ id: job.id, number, reason: err.message }); }
+    }
+    target.width = 0;
+    notice.textContent = `成功 ${saved}，失败 ${failed.length}，未处理 ${jobs.length - saved - failed.length}`
+      + (failed.length ? `。第 ${failed.map(f => f.number).join('、')} 张：${failed[0].reason}` : '');
+  } catch (err) { notice.textContent = `导出失败：${err.message}`; }
+  finally { lock(false); }
 }
 
 document.addEventListener('DOMContentLoaded', () => {
-  setupPickers();
-  setupScrollbar();
-  $('comment-option').hidden = !card?.comment;
-  translationOption.hidden = !card?.translation;
-  translateButton.addEventListener('click', translateQuote);
-  theme.addEventListener('command', updatePreview);
-  font.addEventListener('command', updatePreview);
-  comment.addEventListener('change', updatePreview);
-  includeTranslation.addEventListener('change', updatePreview);
-  const preview = $('preview');
-  const updateLayoutWidth = () => {
-    const nextWidth = Math.max(280, preview.clientWidth - 52);
-    if (Math.abs(nextWidth - layoutWidth) < 2) return;
-    layoutWidth = nextWidth;
-    updatePreview();
-  };
-  if (typeof ResizeObserver === 'function') {
-    const layoutObserver = new ResizeObserver(updateLayoutWidth);
-    layoutObserver.observe(preview);
-    updateLayoutWidth();
+  const popup = $('font-options');
+  for (const [group, choices] of QuoteCard.fontGroups) {
+    popup.append(document.createXULElement('menuseparator'));
+    for (const [value, label] of [['', group], ...choices]) {
+      const option = document.createXULElement('menuitem');
+      option.setAttribute('label', label);
+      if (value) option.setAttribute('value', value);
+      else { option.className = 'font-group'; option.setAttribute('disabled', 'true'); }
+      popup.append(option);
+    }
   }
-  preview.addEventListener('keydown', (event) => {
-    const steps = { PageDown: preview.clientHeight * 0.85, PageUp: -preview.clientHeight * 0.85,
-      ArrowDown: 72, ArrowUp: -72, Home: -preview.scrollTop, End: preview.scrollHeight };
-    if (!(event.key in steps) || /^(INPUT|BUTTON|MENULIST|TEXTAREA)$/.test(event.target.tagName)) return;
-    event.preventDefault();
-    preview.scrollBy({ top: steps[event.key], behavior: 'auto' });
+  $('theme').value = bridge.list.savedOptions?.[0] || 'paper';
+  $('comment').checked = bridge.list.savedOptions?.[1] || false;
+  $('font').value = bridge.list.savedOptions?.[2] || 'auto';
+  $('include-translation').checked = bridge.list.savedOptions?.[3] || false;
+  if (bridge.list.stashView) {
+    $('individual').checked = false;
+    $('merged').checked = true;
+  }
+  for (const key of ['theme', 'font']) $(key).addEventListener('command', render);
+  for (const key of ['comment', 'include-translation', 'individual']) $(key).onchange = render;
+  $('add').onclick = () => { bridge.add(); $('notice').textContent = '请在原 PDF 中选中文字，点击「追加并返回预览」'; };
+  $('manage').onclick = () => panel($('panel').hidden);
+  $('all').onchange = () => { for (const item of items()) item.checked = $('all').checked; bridge.changed(); };
+  $('sort').onclick = () => { editor.change(() => items().sort(bridge.documentOrder)); };
+  $('clear').onclick = () => {
+    if (items().length && window.confirm('清空这份 PDF 的摘录清单？')) {
+      editor.change(() => items().length = 0, true);
+    }
+  };
+  $('prev').onclick = () => { index--; preview.scrollTop = 0; render(); };
+  $('next').onclick = () => { index++; preview.scrollTop = 0; render(); };
+  $('translate').onclick = translateQuote;
+  $('stash').onclick = async () => {
+    const parts = snapshot();
+    if (busy || !parts.length) return;
+    lock(true);
+    try {
+      const count = await bridge.stash(parts, $('individual').checked ? 'individual' : 'merged', settings());
+      $('notice').textContent = `已保存 ${count} 张卡片到 Z·Card 暂存区`;
+    } catch (err) { $('notice').textContent = `暂存失败：${err.message}`; }
+    finally { lock(false); }
+  };
+  const exportMenu = $('export-options'), exportButton = $('export');
+  exportButton.onclick = () => exportMenu.openPopup(exportButton, 'before_end');
+  exportMenu.addEventListener('popupshown', () => exportButton.setAttribute('aria-expanded', 'true'));
+  exportMenu.addEventListener('popuphidden', () => exportButton.setAttribute('aria-expanded', 'false'));
+  $('save').addEventListener('command', saveCard);
+  $('batch').addEventListener('command', () => batch(false));
+  $('retry').onclick = () => batch(true);
+  $('stop').onclick = () => { cancelled = true; };
+  $('close').onclick = () => window.close();
+  window.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !busy && !e.defaultPrevented && exportMenu.state === 'closed' && $('theme-options').state === 'closed' && $('font-options').state === 'closed') window.close();
   });
-  window.addEventListener('wheel', (event) => {
-    if (preview.contains(event.target) || $('theme').contains(event.target) || $('font').contains(event.target)) return;
-    preview.scrollBy({ top: event.deltaY, behavior: 'auto' });
-  }, { passive: true });
-  $('close').addEventListener('click', () => window.close());
-  save.addEventListener('click', saveCard);
-  window.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && !event.defaultPrevented && !saving
-      && $('theme-options').state === 'closed' && $('font-options').state === 'closed') window.close();
-  });
-  updatePreview();
+  bridge.list.notify = refresh;
+  setupScrollbar();
+  panel(false);
+  $('merged').onchange = render;
+  editor.setup();
+  document.addEventListener('pointerdown', e => {
+    if (!$('panel').hidden && !['panel','manage'].some(key => $(key).contains(e.target))) panel(false);
+  }, true);
+  window.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !$('panel').hidden) {
+      e.preventDefault();
+      panel(false);
+      $('manage').focus();
+    }
+  }, true);
+  refresh(bridge.list.message);
 }, { once: true });

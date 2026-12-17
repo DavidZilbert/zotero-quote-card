@@ -1,0 +1,7 @@
+@font-face{font-family:"Quote Fraunces";src:url("fonts/Fraunces.woff2") format("woff2");font-style:normal;font-weight:100 900}
+@font-face{font-family:"Quote Newsreader";src:url("fonts/Newsreader.woff2") format("woff2");font-style:normal;font-weight:200 800}
+@font-face{font-family:"Quote Manrope";src:url("fonts/Manrope.woff2") format("woff2");font-style:normal;font-weight:200 800}
+html,body{margin:0;min-width:0;min-height:0;background:transparent}
+body{padding:8px;box-sizing:border-box;overflow:auto}
+canvas{display:block;width:100%;height:auto;box-shadow:0 2px 12px #0003}
+#error{margin:0;padding:10px;color:#b42318;white-space:pre-wrap}
