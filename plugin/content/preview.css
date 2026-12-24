@@ -15,7 +15,15 @@
 #preview:focus-visible{outline:2px solid #3c6e5e;outline-offset:-2px}
 header,footer{padding:14px 20px}
 header{border-bottom:1px solid color-mix(in srgb,CanvasText 16%,Canvas)}
-h1{margin:0 0 8px;font-size:20px}
+h1{margin:0;font-size:20px}
+.title-row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
+#pin{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0;border-radius:8px;color:color-mix(in srgb,CanvasText 70%,Canvas);flex:none}
+#pin svg{display:block;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#pin .pin-body{fill:none}
+#pin:hover{background:color-mix(in srgb,CanvasText 8%,Canvas)}
+#pin[aria-pressed="true"]{background:#146e61;border-color:#146e61;color:#fff}
+#pin[aria-pressed="true"] .pin-body{fill:currentColor}
+#pin[aria-pressed="true"]:hover{background:#0f5b50}
 .controls,footer{display:flex;align-items:center;gap:10px}
 .controls{flex-wrap:wrap}
 .picker{display:flex;align-items:center;gap:4px}

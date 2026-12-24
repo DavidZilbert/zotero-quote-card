@@ -6,9 +6,13 @@
     <title>Z·Card 暂存预览</title>
   </head>
   <body>
-    <p id="loading">正在加载卡片预览…</p>
-    <p id="error" hidden="hidden"></p>
-    <canvas id="card"></canvas>
+    <div id="sheet">
+      <p id="loading" role="status">正在加载卡片预览…</p>
+      <p id="error" role="alert" hidden="hidden"></p>
+      <canvas id="card" hidden="hidden"></canvas>
+      <div id="regions"></div>
+    </div>
+    <div id="source-status" role="status" aria-live="polite"></div>
     <script src="card.js"></script>
     <script src="stash-preview.js"></script>
   </body>

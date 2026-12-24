@@ -88,7 +88,13 @@ async function render() {
     if (id !== generation || busy) return;
     const layout = QuoteCard.render(canvas, payload(individual ? [parts[index]] : parts), ...options);
     canvas.hidden = false;
-    if (!individual && parts.length > 1) editor.mount(layout);
+    if (bridge.list.stashView) {
+      if (bridge.list.stashTarget != null) {
+        const region = layout.regions[bridge.list.stashTarget];
+        preview.scrollTop = region ? region.top / layout.height * canvas.getBoundingClientRect().height : 0;
+        bridge.list.stashTarget = null;
+      }
+    } else if (!individual && parts.length > 1) editor.mount(layout);
     statusLine.textContent = `${canvas.width} × ${canvas.height} 像素`;
     $('save').disabled = false;
   } catch (error) {
@@ -104,8 +110,35 @@ function panel(open) {
   $('manage').setAttribute('aria-expanded', String(open));
   if (open) $('all').focus();
 }
-function refresh(message = '') {
+function applyListOptions() {
+  const opts = bridge.list.savedOptions || [];
+  $('theme').value = opts[0] || 'paper';
+  $('comment').checked = !!opts[1];
+  $('font').value = opts[2] || 'auto';
+  $('include-translation').checked = !!opts[3];
+  $('strip').hidden = !!bridge.list.stashView;
+  $('translate').hidden = !!bridge.list.stashView;
+  $('stash').hidden = !!bridge.list.stashView;
+  $('individual').checked = false;
+  $('merged').checked = true;
+}
+function renderPin(pinned) {
+  const button = $('pin');
+  button.setAttribute('aria-pressed', String(pinned));
+  button.title = pinned ? '取消窗口置顶' : '置顶窗口';
+  document.title = pinned ? 'Z·Card（已置顶）' : 'Z·Card';
+}
+function refresh(message = '', resetSession = false) {
   if (busy) return;
+  if (resetSession) {
+    ++generation;
+    index = 0;
+    failed = [];
+    preview.scrollTop = 0;
+    panel(false);
+    editor.reset(true);
+    applyListOptions();
+  }
   const list = items(), n = selected().length;
   $('notice').textContent = message;
   const multi = list.length > 1;
@@ -292,14 +325,7 @@ document.addEventListener('DOMContentLoaded', () => {
       popup.append(option);
     }
   }
-  $('theme').value = bridge.list.savedOptions?.[0] || 'paper';
-  $('comment').checked = bridge.list.savedOptions?.[1] || false;
-  $('font').value = bridge.list.savedOptions?.[2] || 'auto';
-  $('include-translation').checked = bridge.list.savedOptions?.[3] || false;
-  if (bridge.list.stashView) {
-    $('individual').checked = false;
-    $('merged').checked = true;
-  }
+  applyListOptions();
   for (const key of ['theme', 'font']) $(key).addEventListener('command', render);
   for (const key of ['comment', 'include-translation', 'individual']) $(key).onchange = render;
   $('add').onclick = () => { bridge.add(); $('notice').textContent = '请在原 PDF 中选中文字，点击「追加并返回预览」'; };
@@ -336,7 +362,38 @@ document.addEventListener('DOMContentLoaded', () => {
   window.addEventListener('keydown', e => {
     if (e.key === 'Escape' && !busy && !e.defaultPrevented && exportMenu.state === 'closed' && $('theme-options').state === 'closed' && $('font-options').state === 'closed') window.close();
   });
-  bridge.list.notify = refresh;
+  bridge.refresh = (message, resetSession) => refresh(message, resetSession);
+  bridge.list.notify = bridge.refresh;
+  bridge.isBusy = () => busy;
+  bridge.getSession = () => ({
+    options: settings(),
+    individual: $('individual').checked,
+    index,
+    scrollTop: preview.scrollTop,
+    panelOpen: !$('panel').hidden,
+  });
+  bridge.applySession = s => {
+    if (!s) return;
+    if (s.options) {
+      $('theme').value = s.options[0] || 'paper';
+      $('comment').checked = !!s.options[1];
+      $('font').value = s.options[2] || 'auto';
+      $('include-translation').checked = !!s.options[3];
+    }
+    const multi = items().length > 1 && !bridge.list.stashView;
+    $('individual').checked = multi && !!s.individual;
+    $('merged').checked = !$('individual').checked;
+    index = Number.isInteger(s.index) ? s.index : 0;
+    panel(!!s.panelOpen && !bridge.list.stashView);
+    refresh($('notice').textContent);
+    preview.scrollTop = s.scrollTop || 0;
+  };
+  renderPin(!!bridge.pinned);
+  $('pin').onclick = () => {
+    const next = bridge.togglePin?.();
+    if (typeof next === 'boolean') renderPin(next);
+  };
+  if (bridge.list.stashView) width = $('sheet').getBoundingClientRect().width || width;
   setupScrollbar();
   panel(false);
   $('merged').onchange = render;
@@ -352,4 +409,5 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }, true);
   refresh(bridge.list.message);
+  if (bridge.initialSession) bridge.applySession(bridge.initialSession);
 }, { once: true });

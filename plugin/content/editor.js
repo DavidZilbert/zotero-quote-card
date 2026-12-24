@@ -53,10 +53,14 @@ const editor = (() => {
     g.node.replaceChildren();
     g.line?.remove();
   }
-  function reset() {
+  function reset(clearHistory = false) {
     cancel();
     $('regions').replaceChildren();
     $('undo').hidden = true;
+    if (clearHistory) {
+      undoState = null;
+      clearTimeout(timer);
+    }
   }
   function menu(e, id) {
     e.preventDefault();

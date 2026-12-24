@@ -5,6 +5,8 @@ const TEXT_ANNOTATIONS = new Set(['highlight', 'underline']);
 let chromeRegistration;
 let listeners = [];
 const previews = new Set();
+const previewRecords = new Map();
+let previewFocusSeq = 0;
 const stashSection = 'zcard-stash';
 const stashPath = PathUtils.join(PathUtils.profileDir, 'zcard-stash.json');
 let stashCards = [];
@@ -49,60 +51,149 @@ function refreshStashPanes() {
 
 const expandedStashIDs = new Set();
 const selectedStashIDs = new Set();
-const stashPreviewWindows = new Set();
-const stashPreviewCards = new WeakMap();
-const stashPreviewTokens = new WeakMap();
-const renderedStashPreviews = new WeakSet();
-let stashPreviewSequence = 0;
+const stashViews = new Map();
+const stashPreviewURL = `chrome://${PACKAGE}/content/stash-preview.xhtml`;
 
-function showStashPreviewError(frame, err) {
-  Zotero.logError(err);
-  const doc = frame.contentDocument;
-  const loading = doc?.getElementById('loading');
-  const error = doc?.getElementById('error');
-  if (loading) loading.hidden = true;
-  if (error) { error.hidden = false; error.textContent = err.message; }
-}
-
-function renderStashPreview(frame) {
-  const card = stashPreviewCards.get(frame);
-  if (!card || renderedStashPreviews.has(frame) || !frame.isConnected) return;
-  try {
-    const view = frame.contentWindow;
-    if (typeof view.renderStashCard !== 'function') return;
-    renderedStashPreviews.add(frame);
-    view.renderStashCard(JSON.parse(JSON.stringify(card)))
-      .catch(err => showStashPreviewError(frame, err));
-  } catch (err) {
-    showStashPreviewError(frame, err);
+function stashPosition(part) {
+  const validPage = n => Number.isInteger(n) && n >= 0
+    && (!Number.isInteger(part.totalPages) || n < part.totalPages);
+  const validRects = rects => Array.isArray(rects) && rects.length && rects.every(rect =>
+    Array.isArray(rect) && rect.length === 4 && rect.every(Number.isFinite)
+    && rect[0] < rect[2] && rect[1] < rect[3]);
+  let anchor;
+  if (part.anchor) {
+    try { anchor = JSON.parse(part.anchor); } catch (_) {}
   }
+  if (Array.isArray(anchor)) {
+    const [pageIndex, rects, nextPageRects] = anchor;
+    if (validPage(pageIndex) && validRects(rects)) {
+      const position = { pageIndex, rects };
+      if (validPage(pageIndex + 1) && validRects(nextPageRects)) position.nextPageRects = nextPageRects;
+      return { position };
+    }
+    if (validPage(pageIndex)) return { pageIndex };
+  }
+  if (Number.isInteger(part.pageNumber) && validPage(part.pageNumber - 1)) return { pageIndex: part.pageNumber - 1 };
+  if (plain(part.page)) return { pageLabel: plain(part.page) };
+  return null;
 }
 
-function onStashPreviewMessage(event) {
-  if (event.origin !== `chrome://${PACKAGE}` || event.data?.type !== 'zcard-stash-preview-ready') return;
-  for (const body of stashBodies) {
-    const frame = [...body.querySelectorAll('.zcard-stash-preview')]
-      .find(item => stashPreviewTokens.get(item) === event.data.token);
-    if (frame) {
-      renderStashPreview(frame);
-      return;
+async function resolveStashSource(part) {
+  const items = Zotero.Items;
+  const libraryID = part.libraryID || items.getLibraryAndKeyFromID(part.itemID)?.libraryID;
+  const library = libraryID && Zotero.Libraries.get(libraryID);
+  if (!library) return { error: '找不到这段摘录的来源文库。' };
+  await library.waitForDataLoad('item');
+  const annotation = part.key && items.getByLibraryAndKey(libraryID, part.key);
+  const annotated = annotation && !annotation.deleted && annotation.isAnnotation()
+    && TEXT_ANNOTATIONS.has(annotation.annotationType);
+  const isPDF = item => item && !item.deleted && item.libraryID === libraryID && item.isPDFAttachment();
+  let attachment;
+  if (part.attachmentKey) {
+    attachment = items.getByLibraryAndKey(libraryID, part.attachmentKey);
+  } else if (part.attachmentID) {
+    attachment = items.get(part.attachmentID);
+  } else {
+    const source = items.get(part.itemID);
+    if (isPDF(source)) attachment = source;
+    else if (source && !source.deleted && source.libraryID === libraryID && source.isRegularItem()) {
+      const pdfs = items.get(source.getAttachments()).filter(isPDF);
+      if (annotated) attachment = pdfs.find(pdf => pdf.id === annotation.parentID);
+      if (!attachment && pdfs.length > 1) return { error: '这条旧摘录有多个候选 PDF，请从原文重新暂存。' };
+      attachment ||= pdfs[0];
     }
   }
+  if (!isPDF(attachment)) return { error: '找不到这段摘录的原 PDF 附件。' };
+  const location = annotated && annotation.parentID === attachment.id
+    ? { annotationID: annotation.key } : stashPosition(part);
+  if (!location) return { error: '这段摘录缺少可用的原文位置，请重新暂存。' };
+  if (!await attachment.fileExists()) return { error: '本机找不到 PDF 文件，请先在 Zotero 中检查或同步附件。' };
+  return { attachmentID: attachment.id, location };
 }
 
-function watchStashPreviewWindow(win) {
-  if (!win || stashPreviewWindows.has(win)) return;
-  win.addEventListener('message', onStashPreviewMessage);
-  stashPreviewWindows.add(win);
+function createStashPreview(doc, card) {
+  const frame = doc.createElement('iframe');
+  frame.className = 'zcard-stash-preview';
+  frame.title = '暂存卡片预览';
+  let initialized;
+  function connect() {
+    const page = frame.contentDocument;
+    if (!frame.isConnected || !page || page === initialized || page.documentURI !== stashPreviewURL) return;
+    const view = page.defaultView;
+    const loading = page.getElementById('loading');
+    try {
+      const detail = JSON.stringify({ segments: card.segments, options: card.options });
+      const request = new view.CustomEvent('zcard-stash-render', { detail, cancelable: true });
+      if (page.dispatchEvent(request)) {
+        if (page.readyState !== 'complete') return;
+        throw new Error('预览初始化失败，请收起后重新展开。');
+      }
+      initialized = page;
+      let navigation = 0;
+      const current = () => frame.isConnected && page === frame.contentDocument && stashCards.includes(card);
+      const status = message => page.dispatchEvent(new view.CustomEvent('zcard-stash-status', { detail: message }));
+      page.addEventListener('zcard-stash-open', event => {
+        if (!current()) return;
+        navigation++;
+        openStashCard(card, event.detail);
+      }, false, true);
+      page.addEventListener('zcard-stash-source', async event => {
+        const index = event.detail;
+        if (!current() || !Number.isInteger(index) || index < 0 || index >= card.segments.length) return;
+        const requestID = ++navigation;
+        try {
+          const { attachmentID, location, error } = await resolveStashSource(card.segments[index]);
+          if (requestID !== navigation || !current()) return;
+          if (error) return status(error);
+          if (!location.annotationID && !location.position) status('仅有页码信息，正在跳转至对应页面。');
+          await Zotero.Reader.open(attachmentID, location);
+        } catch (err) {
+          Zotero.logError(err);
+          if (requestID === navigation && current()) status('打开原文失败，请检查 PDF 附件是否可用。');
+        }
+      }, false, true);
+    } catch (err) {
+      if (loading) loading.textContent = err.message;
+      Zotero.logError(err);
+    }
+  }
+  frame.addEventListener('zcard-stash-ready', connect, false, true);
+  frame.addEventListener('load', connect);
+  frame.src = stashPreviewURL;
+  return frame;
+}
+
+function openStashCard(card, index = -1) {
+  if (!card?.segments?.length || !stashCards.includes(card)) return;
+  const list = stashViews.get(card.id) || {
+    stashView: true, stashID: card.id, buttons: new Set(),
+    items: card.segments.map((part, i) => ({ ...part, id: i + 1, checked: true })),
+    savedOptions: card.options?.slice(),
+  };
+  list.stashTarget = list.items.length > 1 && Number.isInteger(index)
+    && index >= 0 && index < list.items.length ? index : -1;
+  show(list);
 }
 
 function refreshStashPane(body) {
   body.replaceChildren();
   const doc = body.ownerDocument;
-  watchStashPreviewWindow(doc.defaultView);
   const wrap = doc.createElement('div');
   wrap.className = 'zcard-stash';
-  wrap.style.cssText = 'display:grid;gap:8px;padding:8px;font:13px system-ui,sans-serif';
+  const style = doc.createElementNS('http://www.w3.org/1999/xhtml', 'style');
+  style.textContent = `
+    .zcard-stash { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; padding:8px; font:13px system-ui,sans-serif }
+    .zcard-stash-entry { padding:4px 0; border-bottom:1px solid color-mix(in srgb,CanvasText 15%,Canvas) }
+    .zcard-stash-row { display:flex; align-items:center; gap:5px; min-width:0; padding:5px 4px; border-radius:8px;
+      transition:transform 140ms ease,box-shadow 140ms ease,background-color 140ms ease }
+    .zcard-stash-entry:hover > .zcard-stash-row, .zcard-stash-row:has(:focus-visible) {
+      transform:translateY(-2px); background-color:color-mix(in srgb,CanvasText 5%,Canvas);
+      box-shadow:0 3px 9px #0003,0 0 0 1px color-mix(in srgb,CanvasText 12%,transparent) }
+    .zcard-stash-preview { display:block; width:100%; height:min(460px,60vh); border:0; margin-top:6px; background:transparent }
+    @media (prefers-reduced-motion:reduce) {
+      .zcard-stash .zcard-stash-entry > .zcard-stash-row { transition:none; transform:none }
+    }`;
+  wrap.append(style);
   const toolbar = doc.createElement('div');
   toolbar.className = 'zcard-stash-toolbar';
   toolbar.style.cssText = 'display:flex;align-items:center;gap:8px;justify-content:space-between';
@@ -120,10 +211,8 @@ function refreshStashPane(body) {
     const parts = card.segments || [];
     const entry = doc.createElement('section');
     entry.className = 'zcard-stash-entry';
-    entry.style.cssText = 'border-bottom:1px solid color-mix(in srgb,CanvasText 15%,Canvas);padding:6px 0';
     const row = doc.createElement('div');
     row.className = 'zcard-stash-row';
-    row.style.cssText = 'display:flex;align-items:center;gap:5px;min-width:0';
     const check = doc.createElement('input');
     check.type = 'checkbox';
     check.checked = selectedStashIDs.has(card.id);
@@ -144,9 +233,12 @@ function refreshStashPane(body) {
       else expandedStashIDs.add(card.id);
       refreshStashPanes();
     };
-    const title = doc.createElement('span');
+    const title = doc.createElement('button');
+    title.type = 'button';
     title.className = 'zcard-stash-title';
-    title.style.cssText = 'flex:1;min-width:0;overflow-wrap:anywhere';
+    title.style.cssText = 'flex:1;min-width:0;white-space:normal;overflow-wrap:anywhere;text-align:start;border:0;padding:0;background:transparent;font:inherit;color:inherit;cursor:pointer';
+    title.title = '单击在 Z·Card 主预览中打开';
+    title.onclick = () => openStashCard(card);
     title.textContent = `${card.name || parts[0]?.title || '书摘'} · ${card.mode === 'merged' ? `合并 · ${parts.length} 段` : '单段'}`;
     const rename = doc.createElement('button');
     rename.textContent = '重命名';
@@ -156,18 +248,7 @@ function refreshStashPane(body) {
     remove.onclick = () => deleteStashCard(card);
     row.append(check, toggle, title, rename, remove);
     entry.append(row);
-    if (expandedStashIDs.has(card.id)) {
-      const frame = doc.createElement('iframe');
-      frame.className = 'zcard-stash-preview';
-      frame.style.cssText = 'display:block;width:100%;height:min(460px,60vh);border:0;margin-top:6px;background:transparent';
-      frame.title = '暂存卡片预览';
-      stashPreviewCards.set(frame, card);
-      const token = String(++stashPreviewSequence);
-      stashPreviewTokens.set(frame, token);
-      frame.addEventListener('load', () => renderStashPreview(frame), { once: true });
-      entry.append(frame);
-      frame.src = `chrome://${PACKAGE}/content/stash-preview.xhtml?preview=${token}`;
-    }
+    if (expandedStashIDs.has(card.id)) entry.append(createStashPreview(doc, card));
     wrap.append(entry);
   }
   body.append(wrap);
@@ -249,8 +330,11 @@ function shutdown() {
   listeners = [];
   for (const win of previews) if (!win.closed) win.close();
   previews.clear();
-  for (const win of stashPreviewWindows) win.removeEventListener('message', onStashPreviewMessage);
-  stashPreviewWindows.clear();
+  previewRecords.clear();
+  pinNativeApi?.close();
+  pinNativeApi = null;
+  pinNativeTried = false;
+  stashViews.clear();
   stashBodies.clear();
   try { if (stashRegisteredID) Zotero.ItemPaneManager.unregisterSection(stashRegisteredID); } catch (err) { Zotero.logError(err); }
   stashRegisteredID = null;
@@ -420,6 +504,7 @@ function segment(attachment, a, saved) {
   const data = saved ? makeCard(attachment, a.annotationText, a.annotationPageLabel, a.annotationComment)
     : makeCard(attachment, a.text, a.pageLabel);
   return { ...data, id: ++nextId, checked: true, key: saved ? a.key : '',
+    libraryID: attachment.libraryID, attachmentID: attachment.id, attachmentKey: attachment.key,
     sortIndex: (saved ? a.annotationSortIndex : a.sortIndex) || '',
     pageNumber: Number.isInteger(position.pageIndex) ? position.pageIndex + 1 : undefined,
     anchor: position.rects?.length && JSON.stringify([position.pageIndex, position.rects, position.nextPageRects]) };
@@ -493,49 +578,183 @@ async function stashCardsFromPreview(parts, mode, options) {
   }
 }
 
-function show(list) {
-  if (list.win && !list.win.closed) {
-    list.pending = null;
-    list.win.focus();
-    return;
+function bindWindowToList(record, list) {
+  const { win, bridge } = record;
+  const old = record.list;
+  if (old && old !== list) {
+    const wasBoundHere = old.win === win || old.notify === bridge.refresh;
+    if (old.win === win) old.win = null;
+    if (wasBoundHere) old.notify = null;
+    if (old.pending === win) old.pending = null;
+    if (old.stashView && stashViews.get(old.stashID) === old) stashViews.delete(old.stashID);
   }
+  record.list = list;
+  bridge.list = list;
+  bridge.translate = list.stashView ? null : Zotero.PDFTranslate?.api?.translate;
+  list.win = win;
+  list.pending = null;
+  record.lastActive = ++previewFocusSeq;
+  if (list.stashView) stashViews.set(list.stashID, list);
+  if (bridge.refresh) {
+    list.notify = bridge.refresh;
+    list.notify(list.message || '', true);
+  }
+}
+
+function createPreviewWindow(list, { pinned = false, position, session } = {}) {
   const owner = Zotero.getMainWindow();
+  let record;
   const bridge = {
-    list, documentOrder, translate: list.stashView ? null : Zotero.PDFTranslate?.api?.translate,
+    list, pinned, documentOrder, translate: list.stashView ? null : Zotero.PDFTranslate?.api?.translate,
     changed: () => refresh(bridge.list),
     stash: (parts, mode, options) => stashCardsFromPreview(parts, mode, options),
+    initialSession: session,
+    togglePin: () => togglePin(record),
     add() {
-      const target = collection(bridge.list.reader);
-      if (bridge.list.single) {
-        if (target.win && !target.win.closed) {
-          insert(target, bridge.list.items[0]);
+      const current = bridge.list;
+      if (!current) return;
+      const target = collection(current.reader);
+      if (current.single) {
+        const item = current.items[0];
+        if (item) insert(target, item);
+        if (target.win && !target.win.closed && target.win !== bridge.win) {
+          const otherWin = target.win;
           refresh(target);
+          if (record && record.win && !record.win.closed) record.win.close();
           show(target);
+          otherWin.focus?.();
           return;
         }
-        insert(target, bridge.list.items[0]);
-        target.notify = bridge.list.notify;
-        target.win = bridge.list.win;
-        bridge.list = target;
-        refresh(target);
+        if (record && record.win && !record.win.closed) bindWindowToList(record, target);
       }
       target.pending = target.win;
       const reader = target.reader;
-      const win = reader._window || owner;
-      if (reader.tabID) win.Zotero_Tabs?.select(reader.tabID);
+      const win = reader?._window || owner;
+      if (reader?.tabID) win.Zotero_Tabs?.select(reader.tabID);
       win.focus();
-      reader.focus?.();
+      reader?.focus?.();
     },
   };
+  let features = 'chrome,centerscreen,resizable,width=680,height=780';
+  if (position) {
+    features = `chrome,resizable,width=${Math.round(position.width)},height=${Math.round(position.height)}`
+      + `,left=${Math.round(position.left)},top=${Math.round(position.top)}`;
+  }
+  if (pinned) features += ',alwaysontop=yes';
   const win = owner.openDialog(`chrome://${PACKAGE}/content/preview.xhtml`, '',
-    'chrome,centerscreen,resizable,width=680,height=780', { wrappedJSObject: bridge });
-  if (!win) return;
+    features, { wrappedJSObject: bridge });
+  if (!win) return null;
+  bridge.win = win;
+  record = { win, bridge, list, pinned, lastActive: ++previewFocusSeq };
   list.win = win;
+  list.pending = null;
   previews.add(win);
+  previewRecords.set(win, record);
+  if (list.stashView) stashViews.set(list.stashID, list);
+  win.addEventListener('focus', () => { record.lastActive = ++previewFocusSeq; });
+  if (pinned) win.addEventListener('load', () => { if (!win.closed) win.focus(); }, { once: true });
   win.addEventListener('unload', () => {
     previews.delete(win);
-    if (bridge.list.win === win) {
-      bridge.list.win = bridge.list.notify = bridge.list.pending = null;
+    previewRecords.delete(win);
+    const bound = record.list;
+    if (bound && bound.win === win) {
+      bound.win = null;
+      if (bound.notify === bridge.refresh) bound.notify = null;
+      if (bound.pending === win) bound.pending = null;
+      if (bound.stashView && stashViews.get(bound.stashID) === bound) stashViews.delete(bound.stashID);
     }
   }, { once: true });
+  return record;
+}
+
+function show(list) {
+  if (list.win && !list.win.closed) {
+    list.pending = null;
+    if (list.stashView) list.notify?.();
+    list.win.focus();
+    return;
+  }
+  let candidate = null;
+  for (const record of previewRecords.values()) {
+    if (record.win.closed || record.pinned || record.bridge.isBusy?.()) continue;
+    if (!candidate || record.lastActive > candidate.lastActive) candidate = record;
+  }
+  if (candidate) {
+    bindWindowToList(candidate, list);
+    candidate.win.focus();
+    return;
+  }
+  createPreviewWindow(list);
+}
+
+let pinNativeApi = null;
+let pinNativeTried = false;
+function getPinNativeApi() {
+  if (pinNativeTried) return pinNativeApi;
+  pinNativeTried = true;
+  if (Services.appinfo?.OS !== 'WINNT' && !Zotero.isWin) return null;
+  try {
+    const { ctypes } = ChromeUtils.importESModule('resource://gre/modules/ctypes.sys.mjs');
+    const abi = ctypes.winapi_abi || ctypes.stdcall_abi || ctypes.default_abi;
+    const user32 = ctypes.open('user32.dll');
+    const kernel32 = ctypes.open('kernel32.dll');
+    const intptr = ctypes.intptr_t;
+    const GetForegroundWindow = user32.declare('GetForegroundWindow', abi, intptr);
+    const SetWindowPos = user32.declare('SetWindowPos', abi, ctypes.int32_t,
+      intptr, intptr, ctypes.int32_t, ctypes.int32_t, ctypes.int32_t, ctypes.int32_t, ctypes.uint32_t);
+    const GetWindowThreadProcessId = user32.declare('GetWindowThreadProcessId', abi,
+      ctypes.uint32_t, intptr, ctypes.uint32_t.ptr);
+    const GetCurrentProcessId = kernel32.declare('GetCurrentProcessId', abi, ctypes.uint32_t);
+    pinNativeApi = {
+      setOnTop(hwnd, pinned) {
+        return !!SetWindowPos(hwnd, pinned ? -1 : -2, 0, 0, 0, 0, 0x0013);
+      },
+      currentHwnd() {
+        const hwnd = GetForegroundWindow();
+        if (!hwnd) return null;
+        const pidOut = new ctypes.uint32_t(0);
+        GetWindowThreadProcessId(hwnd, pidOut.address());
+        if (pidOut.value !== GetCurrentProcessId()) return null;
+        return Number(hwnd);
+      },
+      close() {
+        for (const lib of [user32, kernel32]) {
+          try { lib.close(); } catch (_) {}
+        }
+      },
+    };
+  } catch (err) {
+    Zotero.logError(err);
+    pinNativeApi = null;
+  }
+  return pinNativeApi;
+}
+
+function togglePin(record) {
+  if (!record || record.win.closed) return undefined;
+  const next = !record.pinned;
+  const api = getPinNativeApi();
+  if (api && record.win.document?.hasFocus?.()) {
+    try {
+      const hwnd = api.currentHwnd();
+      if (hwnd && api.setOnTop(hwnd, next)) {
+        record.pinned = next;
+        record.bridge.pinned = next;
+        return next;
+      }
+    } catch (err) {
+      Zotero.logError(err);
+    }
+  }
+  const position = {
+    left: record.win.screenX, top: record.win.screenY,
+    width: record.win.outerWidth, height: record.win.outerHeight,
+  };
+  const session = record.bridge.getSession?.();
+  const list = record.list;
+  const nextRecord = createPreviewWindow(list, { pinned: next, position, session });
+  if (!nextRecord) return undefined;
+  if (!record.win.closed) record.win.close();
+  nextRecord.win.focus();
+  return undefined;
 }
